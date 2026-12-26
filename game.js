@@ -47,10 +47,13 @@
 
   // Core game state
   const game = {
-    mode: 'ready', // 'ready' | 'playing' | 'paused'
+    mode: 'ready', // 'ready' | 'playing' | 'paused' | 'won'
     surfaceDir: 'down', // 'down' | 'up' | 'left' | 'right'
     bootsOn: true,
     elapsed: 0,
+    flips: 0,
+    deaths: 0,
+    usedCeiling: false,
     lastTime: 0,
   };
 
@@ -125,6 +128,9 @@
     game.surfaceDir = 'down';
     game.bootsOn = true;
     game.elapsed = 0;
+    game.flips = 0;
+    game.deaths = 0;
+    game.usedCeiling = false;
 
     player.x = 84;
     player.y = FLOOR_Y - player.h;
@@ -193,6 +199,7 @@
       if (player.magnetized) spawnParticles(7, false);
       player.scaleX = 0.84;
       player.scaleY = 1.22;
+      game.flips += 1;
     }
     game.bootsOn = true;
     game.surfaceDir = newDir;
@@ -475,6 +482,9 @@
       player.scaleX = 1.24;
       player.scaleY = 0.78;
       spawnParticles(10, true);
+      if (game.surfaceDir === 'up') {
+        game.usedCeiling = true;
+      }
     } else if (!player.magnetized && player.wasMagnetized) {
       player.scaleX = 0.86;
       player.scaleY = 1.18;
@@ -510,6 +520,7 @@
     // Check stationary hazards
     for (const h of hazards) {
       if (rectsOverlap(player, h)) {
+        game.deaths += 1;
         spawnParticles(14, false);
         player.x = 84;
         player.y = FLOOR_Y - player.h;
@@ -525,8 +536,8 @@
       }
     }
 
-    // Check goal portal (Level 1 complete)
-    if (rectsOverlap(player, goal)) {
+    // Check goal portal (Level 1 complete — requires navigating via ceiling)
+    if (game.usedCeiling && rectsOverlap(player, goal)) {
       game.mode = 'won';
       spawnParticles(18, true);
       updateHud();
@@ -864,6 +875,16 @@
           ? 'Press SPACE or R to replay'
           : 'Press P to resume';
     ctx.fillText(subText, WIDTH / 2, HEIGHT / 2 + 22);
+
+    if (game.mode === 'won') {
+      ctx.fillStyle = '#e6edf7';
+      ctx.font = '500 14px system-ui, -apple-system, sans-serif';
+      ctx.fillText(
+        `Time: ${game.elapsed.toFixed(1)}s  •  Flips: ${game.flips}  •  Retries: ${game.deaths}  •  Ceiling Check: ✓`,
+        WIDTH / 2,
+        HEIGHT / 2 + 54
+      );
+    }
   }
 
   function render() {
