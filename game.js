@@ -96,6 +96,10 @@
     { x: 560, y: 340, w: 170, h: 24, type: 'platform', magnetic: true },
     { x: 640, y: 180, w: 190, h: 24, type: 'platform', magnetic: true },
     { x: 790, y: 380, w: 134, h: 24, type: 'platform', magnetic: true },
+
+    // Solid industrial obstacles
+    { x: 350, y: FLOOR_Y - 40, w: 48, h: 40, type: 'obstacle', magnetic: false },
+    { x: 730, y: CEIL_Y, w: 48, h: 44, type: 'obstacle', magnetic: false },
   ];
 
   const bgLights = [180, 480, 780];
@@ -397,45 +401,56 @@
     player.grounded = false;
     player.magnetized = false;
 
-    // Move & resolve X axis
-    player.x += player.vx * dt;
-    for (const s of solids) {
-      if (!rectsOverlap(player, s)) continue;
-      if (player.vx > 0) {
-        player.x = s.x - player.w;
-        if (gx === 1) {
-          player.grounded = true;
-          if (game.bootsOn && s.magnetic) player.magnetized = true;
+    // Sub-stepped AABB collision resolution prevents tunneling through thin platforms/walls
+    const maxStepDist = Math.max(Math.abs(player.vx * dt), Math.abs(player.vy * dt));
+    const steps = Math.max(1, Math.ceil(maxStepDist / 8));
+    const stepDt = dt / steps;
+
+    for (let i = 0; i < steps; i++) {
+      // Move & resolve X axis
+      player.x += player.vx * stepDt;
+      for (const s of solids) {
+        if (!rectsOverlap(player, s)) continue;
+        if (player.vx > 0) {
+          player.x = s.x - player.w;
+          if (gx === 1) {
+            player.grounded = true;
+            if (game.bootsOn && s.magnetic) player.magnetized = true;
+          }
+        } else if (player.vx < 0) {
+          player.x = s.x + s.w;
+          if (gx === -1) {
+            player.grounded = true;
+            if (game.bootsOn && s.magnetic) player.magnetized = true;
+          }
         }
-      } else if (player.vx < 0) {
-        player.x = s.x + s.w;
-        if (gx === -1) {
-          player.grounded = true;
-          if (game.bootsOn && s.magnetic) player.magnetized = true;
-        }
+        player.vx = 0;
       }
-      player.vx = 0;
+
+      // Move & resolve Y axis
+      player.y += player.vy * stepDt;
+      for (const s of solids) {
+        if (!rectsOverlap(player, s)) continue;
+        if (player.vy > 0) {
+          player.y = s.y - player.h;
+          if (gy === 1) {
+            player.grounded = true;
+            if (game.bootsOn && s.magnetic) player.magnetized = true;
+          }
+        } else if (player.vy < 0) {
+          player.y = s.y + s.h;
+          if (gy === -1) {
+            player.grounded = true;
+            if (game.bootsOn && s.magnetic) player.magnetized = true;
+          }
+        }
+        player.vy = 0;
+      }
     }
 
-    // Move & resolve Y axis
-    player.y += player.vy * dt;
-    for (const s of solids) {
-      if (!rectsOverlap(player, s)) continue;
-      if (player.vy > 0) {
-        player.y = s.y - player.h;
-        if (gy === 1) {
-          player.grounded = true;
-          if (game.bootsOn && s.magnetic) player.magnetized = true;
-        }
-      } else if (player.vy < 0) {
-        player.y = s.y + s.h;
-        if (gy === -1) {
-          player.grounded = true;
-          if (game.bootsOn && s.magnetic) player.magnetized = true;
-        }
-      }
-      player.vy = 0;
-    }
+    // Clamp strictly inside outer chamber bounds
+    player.x = Math.max(WALL_T, Math.min(WIDTH - WALL_T - player.w, player.x));
+    player.y = Math.max(CEIL_Y, Math.min(FLOOR_Y - player.h, player.y));
 
     // Walk animation phase
     const speedAlongSurface = horizontalGravity ? Math.abs(player.vy) : Math.abs(player.vx);
@@ -565,6 +580,28 @@
   }
 
   function drawMetalBlock(s) {
+    if (s.type === 'obstacle') {
+      ctx.fillStyle = '#332418';
+      ctx.fillRect(s.x, s.y, s.w, s.h);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(s.x + 2, s.y + 2, s.w - 4, s.h - 4);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.55)';
+      ctx.lineWidth = 8;
+      for (let dx = -s.h; dx < s.w + s.h; dx += 18) {
+        ctx.beginPath();
+        ctx.moveTo(s.x + dx, s.y);
+        ctx.lineTo(s.x + dx - s.h, s.y + s.h);
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(s.x + 1, s.y + 1, s.w - 2, s.h - 2);
+      return;
+    }
+
     const grad = ctx.createLinearGradient(s.x, s.y, s.x, s.y + s.h);
     if (s.type === 'wall') {
       grad.addColorStop(0, '#334155');
