@@ -16,9 +16,11 @@
 
   // Game configuration
   const CONFIG = {
-    moveSpeed: 290,
-    accel: 2200,
-    friction: 1800,
+    moveSpeed: 300,
+    accel: 2400,
+    friction: 2000,
+    airAccel: 1700,
+    airFriction: 600,
     gravity: 1450,
     jumpSpeed: 540,
     maxFallSpeed: 760,
@@ -200,18 +202,34 @@
 
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
       keys.left = true;
+      if (e.shiftKey && !e.repeat) {
+        setSurfaceDir('left');
+        return;
+      }
       if (!e.repeat && game.surfaceDir === 'right') triggerJump();
     }
     if (e.code === 'ArrowRight' || e.code === 'KeyD') {
       keys.right = true;
+      if (e.shiftKey && !e.repeat) {
+        setSurfaceDir('right');
+        return;
+      }
       if (!e.repeat && game.surfaceDir === 'left') triggerJump();
     }
     if (e.code === 'ArrowUp' || e.code === 'KeyW') {
       keys.up = true;
+      if (e.shiftKey && !e.repeat) {
+        setSurfaceDir('up');
+        return;
+      }
       if (!e.repeat && game.surfaceDir === 'down') triggerJump();
     }
     if (e.code === 'ArrowDown' || e.code === 'KeyS') {
       keys.down = true;
+      if (e.shiftKey && !e.repeat) {
+        setSurfaceDir('down');
+        return;
+      }
       if (!e.repeat && game.surfaceDir === 'up') triggerJump();
     }
 
@@ -220,7 +238,7 @@
     if (e.code === 'Space') flipOpposite();
     if (e.code === 'KeyQ') rotateSurface(-1);
     if (e.code === 'KeyE') rotateSurface(1);
-    if (e.code === 'KeyM') toggleBoots();
+    if (e.code === 'KeyM' || e.code === 'KeyF') toggleBoots();
     if (e.code === 'KeyP') togglePause();
     if (e.code === 'KeyR') resetGame();
   });
@@ -242,6 +260,13 @@
       keys.down = false;
       if (game.surfaceDir === 'up') cutJumpVelocity();
     }
+  });
+
+  window.addEventListener('blur', () => {
+    keys.left = false;
+    keys.right = false;
+    keys.up = false;
+    keys.down = false;
   });
 
   function rectsOverlap(a, b) {
@@ -266,25 +291,27 @@
     const { gx, gy } = getDir();
     const horizontalGravity = gy === 0; // attached to left or right wall
 
-    // Tangent movement axis (parallel to current surface)
+    // Tangent movement axis (parallel to current surface) with grounded vs air tuning
+    const activeAccel = player.grounded ? CONFIG.accel : CONFIG.airAccel;
+    const activeFriction = player.grounded ? CONFIG.friction : CONFIG.airFriction;
     let moveDir = 0;
     if (!horizontalGravity) {
       if (keys.left) moveDir -= 1;
       if (keys.right) moveDir += 1;
       if (moveDir !== 0) {
         player.facing = moveDir * (gy === 1 ? 1 : -1);
-        player.vx = approach(player.vx, moveDir * CONFIG.moveSpeed, CONFIG.accel * dt);
+        player.vx = approach(player.vx, moveDir * CONFIG.moveSpeed, activeAccel * dt);
       } else {
-        player.vx = approach(player.vx, 0, CONFIG.friction * dt);
+        player.vx = approach(player.vx, 0, activeFriction * dt);
       }
     } else {
       if (keys.up) moveDir -= 1;
       if (keys.down) moveDir += 1;
       if (moveDir !== 0) {
         player.facing = moveDir * (gx === 1 ? -1 : 1);
-        player.vy = approach(player.vy, moveDir * CONFIG.moveSpeed, CONFIG.accel * dt);
+        player.vy = approach(player.vy, moveDir * CONFIG.moveSpeed, activeAccel * dt);
       } else {
-        player.vy = approach(player.vy, 0, CONFIG.friction * dt);
+        player.vy = approach(player.vy, 0, activeFriction * dt);
       }
     }
 
