@@ -65,10 +65,17 @@
     facing: 1,
     grounded: false,
     magnetized: false,
+    wasMagnetized: false,
+    visualAngle: 0,
+    scaleX: 1,
+    scaleY: 1,
     coyoteTimer: 0,
     jumpBufferTimer: 0,
     animTime: 0,
   };
+
+  // Magnetic attachment & detachment particles
+  let particles = [];
 
   // Level geometry: floors, metal ceilings, metal walls, and platforms (all magnetic)
   const solids = [
@@ -116,9 +123,14 @@
     player.facing = 1;
     player.grounded = true;
     player.magnetized = true;
+    player.wasMagnetized = true;
+    player.visualAngle = 0;
+    player.scaleX = 1;
+    player.scaleY = 1;
     player.coyoteTimer = 0;
     player.jumpBufferTimer = 0;
     player.animTime = 0;
+    particles = [];
 
     updateHud();
   }
@@ -132,11 +144,46 @@
     polarityBadge.className = `badge ${dir.isAlt ? 'polarity-up' : 'polarity-down'}`;
   }
 
+  function getTargetAngle() {
+    if (game.surfaceDir === 'right') return -Math.PI / 2;
+    if (game.surfaceDir === 'up') return Math.PI;
+    if (game.surfaceDir === 'left') return Math.PI / 2;
+    return 0;
+  }
+
+  function spawnParticles(count, isAttach) {
+    const dir = getDir();
+    const color = dir.isAlt ? '#f97316' : '#38bdf8';
+    const cx = player.x + player.w / 2 + dir.gx * (player.w / 2);
+    const cy = player.y + player.h / 2 + dir.gy * (player.h / 2);
+
+    for (let i = 0; i < count; i++) {
+      const spread = (Math.random() - 0.5) * 1.4;
+      const speed = isAttach ? 70 + Math.random() * 140 : 40 + Math.random() * 90;
+      const baseAngle = Math.atan2(-dir.gy, -dir.gx) + spread;
+      particles.push({
+        x: cx + (Math.random() - 0.5) * 18 * Math.abs(dir.gy),
+        y: cy + (Math.random() - 0.5) * 18 * Math.abs(dir.gx),
+        vx: Math.cos(baseAngle) * speed,
+        vy: Math.sin(baseAngle) * speed,
+        life: 0,
+        maxLife: isAttach ? 0.25 + Math.random() * 0.18 : 0.2 + Math.random() * 0.15,
+        size: isAttach ? 3 + Math.random() * 2.5 : 2.5 + Math.random() * 2,
+        color,
+      });
+    }
+  }
+
   function setSurfaceDir(newDir) {
     if (game.mode === 'ready') {
       game.mode = 'playing';
     }
     if (game.mode !== 'playing') return;
+    if (game.surfaceDir !== newDir || !game.bootsOn) {
+      if (player.magnetized) spawnParticles(7, false);
+      player.scaleX = 0.84;
+      player.scaleY = 1.22;
+    }
     game.bootsOn = true;
     game.surfaceDir = newDir;
     player.grounded = false;
@@ -397,6 +444,43 @@
     } else {
       player.animTime = 0;
     }
+
+    // Trigger attach/detach feedback animations
+    if (player.magnetized && !player.wasMagnetized) {
+      player.scaleX = 1.24;
+      player.scaleY = 0.78;
+      spawnParticles(10, true);
+    } else if (!player.magnetized && player.wasMagnetized) {
+      player.scaleX = 0.86;
+      player.scaleY = 1.18;
+      spawnParticles(6, false);
+    }
+    player.wasMagnetized = player.magnetized;
+
+    // Smooth visual rotation towards active surface angle
+    const targetAngle = getTargetAngle();
+    let diff = targetAngle - player.visualAngle;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    player.visualAngle += diff * Math.min(1, dt * 16);
+
+    // Smooth squash & stretch recovery
+    player.scaleX += (1 - player.scaleX) * Math.min(1, dt * 14);
+    player.scaleY += (1 - player.scaleY) * Math.min(1, dt * 14);
+
+    // Update particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        particles.splice(i, 1);
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 0.94;
+      p.vy *= 0.94;
+    }
   }
 
   function drawBackground() {
@@ -557,20 +641,25 @@
     }
   }
 
+  function drawParticles() {
+    for (const p of particles) {
+      const alpha = Math.max(0, 1 - p.life / p.maxLife);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function drawPlayer() {
     const dir = getDir();
     const bootColor = dir.isAlt ? '#f97316' : '#38bdf8';
     const stride = player.grounded ? Math.sin(player.animTime) * 4 : 0;
 
-    let angle = 0;
-    if (game.surfaceDir === 'right') angle = -Math.PI / 2;
-    else if (game.surfaceDir === 'up') angle = Math.PI;
-    else if (game.surfaceDir === 'left') angle = Math.PI / 2;
-
     ctx.save();
     ctx.translate(player.x + player.w / 2, player.y + player.h / 2);
-    ctx.rotate(angle);
-    ctx.scale(player.facing, 1);
+    ctx.rotate(player.visualAngle);
+    ctx.scale(player.facing * player.scaleX, player.scaleY);
 
     const hw = player.w / 2;
     const hh = player.h / 2;
@@ -644,6 +733,7 @@
   function render() {
     drawBackground();
     drawEnvironment();
+    drawParticles();
     drawPlayer();
     drawOverlay();
   }
