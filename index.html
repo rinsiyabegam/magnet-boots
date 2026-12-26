@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Magnet Boots</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="game-wrapper">
+    <header class="hud">
+      <div class="title">MAGNET <span>BOOTS</span></div>
+      <div class="hud-stats">
+        <span id="status-badge" class="badge">READY</span>
+        <span id="polarity-badge" class="badge polarity-down">GRAVITY: DOWN</span>
+      </div>
+    </header>
+
+    <div class="canvas-frame">
+      <canvas id="game-canvas" width="960" height="540"></canvas>
+    </div>
+
+    <footer class="controls-bar">
+      <span><kbd>A</kbd>/<kbd>D</kbd> or <kbd>←</kbd>/<kbd>→</kbd> Move</span>
+      <span><kbd>Space</kbd> Start / Flip Polarity</span>
+      <span><kbd>P</kbd> Pause</span>
+      <span><kbd>R</kbd> Reset</span>
+    </footer>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
