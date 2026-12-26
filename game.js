@@ -98,6 +98,16 @@
   // Goal portal at the end of Step 2
   const goal = { x: WIDTH - WALL_T - 72, y: FLOOR_Y - 72, w: 46, h: 72 };
 
+  // Stationary hazard obstacles (spike strips) requiring careful magnetic boot use
+  const hazards = [
+    // Floor spikes in front of Step 1 barrier
+    { x: 256, y: FLOOR_Y - 14, w: 94, h: 14, side: 'floor' },
+    // Ceiling spikes directly above the exit zone
+    { x: 740, y: CEIL_Y, w: 120, h: 14, side: 'ceiling' },
+    // Small spike pad on top of the Step 2 deck
+    { x: 632, y: 206, w: 56, h: 14, side: 'floor' },
+  ];
+
   const bgLights = [180, 480, 780];
   const bgPipes = [
     { x: 110, w: 14 },
@@ -497,6 +507,24 @@
       p.vy *= 0.94;
     }
 
+    // Check stationary hazards
+    for (const h of hazards) {
+      if (rectsOverlap(player, h)) {
+        spawnParticles(14, false);
+        player.x = 84;
+        player.y = FLOOR_Y - player.h;
+        player.vx = 0;
+        player.vy = 0;
+        game.surfaceDir = 'down';
+        game.bootsOn = true;
+        player.grounded = true;
+        player.magnetized = true;
+        player.wasMagnetized = true;
+        updateHud();
+        return;
+      }
+    }
+
     // Check goal portal (Level 1 complete)
     if (rectsOverlap(player, goal)) {
       game.mode = 'won';
@@ -702,6 +730,34 @@
     ctx.font = '500 12px system-ui, -apple-system, sans-serif';
     ctx.fillText('Cross ceiling, then flip down', 505, 136);
     ctx.fillText('→', 505, 154);
+
+    // Stationary hazard spike strips
+    for (const h of hazards) {
+      const spikeW = 14;
+      const count = Math.floor(h.w / spikeW);
+      ctx.fillStyle = '#ef4444';
+      for (let i = 0; i < count; i++) {
+        const sx = h.x + i * spikeW;
+        ctx.beginPath();
+        if (h.side === 'floor') {
+          ctx.moveTo(sx, h.y + h.h);
+          ctx.lineTo(sx + spikeW / 2, h.y);
+          ctx.lineTo(sx + spikeW, h.y + h.h);
+        } else {
+          ctx.moveTo(sx, h.y);
+          ctx.lineTo(sx + spikeW / 2, h.y + h.h);
+          ctx.lineTo(sx + spikeW, h.y);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.fillStyle = '#7f1d1d';
+      if (h.side === 'floor') {
+        ctx.fillRect(h.x, h.y + h.h - 3, h.w, 3);
+      } else {
+        ctx.fillRect(h.x, h.y, h.w, 3);
+      }
+    }
 
     // Goal Exit Portal
     const pulse = 0.65 + Math.sin(game.elapsed * 5) * 0.25;
