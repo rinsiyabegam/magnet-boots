@@ -4,6 +4,7 @@
   const canvas = document.getElementById('game-canvas');
   const ctx = canvas.getContext('2d');
   const statusBadge = document.getElementById('status-badge');
+  const bootsBadge = document.getElementById('boots-badge');
   const polarityBadge = document.getElementById('polarity-badge');
 
   // Logical game dimensions (single-screen arena)
@@ -36,6 +37,7 @@
   const game = {
     mode: 'ready', // 'ready' | 'playing' | 'paused'
     gravityDir: 1, // 1 = down, -1 = up
+    bootsOn: true, // Magnet boots enabled/disabled
     elapsed: 0,
     lastTime: 0,
   };
@@ -50,6 +52,7 @@
     vy: 0,
     facing: 1, // 1 = right, -1 = left
     grounded: false,
+    magnetized: false, // Currently locked onto a magnetic metal surface
     coyoteTimer: 0,
     jumpBufferTimer: 0,
     animTime: 0,
@@ -88,6 +91,7 @@
   function resetGame() {
     game.mode = 'ready';
     game.gravityDir = 1;
+    game.bootsOn = true;
     game.elapsed = 0;
 
     player.x = 84;
@@ -96,6 +100,7 @@
     player.vy = 0;
     player.facing = 1;
     player.grounded = true;
+    player.magnetized = true;
     player.coyoteTimer = 0;
     player.jumpBufferTimer = 0;
     player.animTime = 0;
@@ -106,8 +111,22 @@
   function updateHud() {
     statusBadge.textContent = game.mode.toUpperCase();
     const isDown = game.gravityDir === 1;
+    bootsBadge.textContent = game.bootsOn ? 'BOOTS: ON' : 'BOOTS: OFF';
+    bootsBadge.className = `badge ${game.bootsOn ? (isDown ? 'polarity-down' : 'polarity-up') : ''}`;
     polarityBadge.textContent = isDown ? 'GRAVITY: DOWN' : 'GRAVITY: UP';
     polarityBadge.className = `badge ${isDown ? 'polarity-down' : 'polarity-up'}`;
+  }
+
+  function toggleBoots() {
+    if (game.mode !== 'playing') return;
+    game.bootsOn = !game.bootsOn;
+    if (!game.bootsOn && game.gravityDir === -1) {
+      // Turning boots off releases from ceilings and restores normal gravity
+      game.gravityDir = 1;
+      player.grounded = false;
+      player.magnetized = false;
+    }
+    updateHud();
   }
 
   function handleAction() {
@@ -118,8 +137,12 @@
     }
 
     if (game.mode === 'playing') {
+      if (!game.bootsOn) {
+        game.bootsOn = true;
+      }
       game.gravityDir *= -1;
       player.grounded = false;
+      player.magnetized = false;
       player.coyoteTimer = 0;
       updateHud();
     }
@@ -158,6 +181,7 @@
     if (e.repeat) return;
 
     if (e.code === 'Space') handleAction();
+    if (e.code === 'KeyM' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') toggleBoots();
     if (e.code === 'KeyP') togglePause();
     if (e.code === 'KeyR') resetGame();
   });
@@ -245,18 +269,25 @@
 
     player.y += player.vy * dt;
     player.grounded = false;
+    player.magnetized = false;
 
-    // Y-axis collision resolution
+    // Y-axis collision resolution & magnetic surface attachment
     for (const s of solids) {
       if (!rectsOverlap(player, s)) continue;
       if (player.vy > 0) {
         player.y = s.y - player.h;
         player.vy = 0;
-        if (game.gravityDir === 1) player.grounded = true;
+        if (game.gravityDir === 1) {
+          player.grounded = true;
+          if (game.bootsOn && s.magnetic) player.magnetized = true;
+        }
       } else if (player.vy < 0) {
         player.y = s.y + s.h;
         player.vy = 0;
-        if (game.gravityDir === -1) player.grounded = true;
+        if (game.gravityDir === -1) {
+          player.grounded = true;
+          if (game.bootsOn && s.magnetic) player.magnetized = true;
+        }
       }
     }
 
@@ -425,16 +456,29 @@
     const hw = player.w / 2;
     const hh = player.h / 2;
 
-    // Subtle boot glow
-    ctx.fillStyle = isDown ? 'rgba(56, 189, 248, 0.25)' : 'rgba(249, 115, 22, 0.25)';
-    ctx.fillRect(-hw - 2, hh - 9, player.w + 4, 12);
+    // Subtle boot glow when magnet boots are enabled
+    if (game.bootsOn) {
+      ctx.fillStyle = isDown ? 'rgba(56, 189, 248, 0.28)' : 'rgba(249, 115, 22, 0.28)';
+      ctx.fillRect(-hw - 3, hh - 9, player.w + 6, 13);
+
+      // Extra magnetic field pulse when locked onto a metal surface
+      if (player.magnetized) {
+        ctx.strokeStyle = isDown ? 'rgba(56, 189, 248, 0.85)' : 'rgba(249, 115, 22, 0.85)';
+        ctx.lineWidth = 1.5;
+        const pulse = Math.sin(game.elapsed * 14) * 2;
+        ctx.beginPath();
+        ctx.moveTo(-hw + 2, hh + 2 + pulse * 0.4);
+        ctx.lineTo(hw - 2, hh + 2 + pulse * 0.4);
+        ctx.stroke();
+      }
+    }
 
     // Legs / boots
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(-hw + 4 + stride, hh - 16, 9, 10);
     ctx.fillRect(hw - 13 - stride, hh - 16, 9, 10);
 
-    ctx.fillStyle = bootColor;
+    ctx.fillStyle = game.bootsOn ? bootColor : '#64748b';
     ctx.fillRect(-hw + 2 + stride, hh - 8, 12, 8);
     ctx.fillRect(hw - 14 - stride, hh - 8, 12, 8);
 
