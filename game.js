@@ -77,30 +77,26 @@
   // Magnetic attachment & detachment particles
   let particles = [];
 
-  // Level geometry: floors, metal ceilings, metal walls, and platforms (all magnetic)
+  // Level 1: Guided two-step layout introducing Magnet Boots polarity flipping
   const solids = [
-    // Metal ceiling
+    // Outer chamber
     { x: 0, y: 0, w: WIDTH, h: CEIL_Y, type: 'ceiling', magnetic: true },
-    // Metal floor
     { x: 0, y: FLOOR_Y, w: WIDTH, h: HEIGHT - FLOOR_Y, type: 'floor', magnetic: true },
-    // Outer metal walls (now magnetic for wall walking!)
     { x: 0, y: CEIL_Y, w: WALL_T, h: FLOOR_Y - CEIL_Y, type: 'wall', magnetic: true },
     { x: WIDTH - WALL_T, y: CEIL_Y, w: WALL_T, h: FLOOR_Y - CEIL_Y, type: 'wall', magnetic: true },
 
-    // Interior vertical metal pillar (magnetic wall)
-    { x: 462, y: 230, w: 36, h: 150, type: 'wall', magnetic: true },
+    // Step 1 barrier: forces flipping to the ceiling to cross over
+    { x: 350, y: 240, w: 46, h: FLOOR_Y - 240, type: 'wall', magnetic: false },
 
-    // Elevated metal platforms
-    { x: 140, y: 360, w: 180, h: 24, type: 'platform', magnetic: true },
-    { x: 240, y: 210, w: 150, h: 24, type: 'platform', magnetic: true },
-    { x: 560, y: 340, w: 170, h: 24, type: 'platform', magnetic: true },
-    { x: 640, y: 180, w: 190, h: 24, type: 'platform', magnetic: true },
-    { x: 790, y: 380, w: 134, h: 24, type: 'platform', magnetic: true },
+    // Step 2 overhead deck: guides player to flip back down to the floor exit
+    { x: 560, y: 220, w: 200, h: 24, type: 'platform', magnetic: true },
 
-    // Solid industrial obstacles
-    { x: 350, y: FLOOR_Y - 40, w: 48, h: 40, type: 'obstacle', magnetic: false },
-    { x: 730, y: CEIL_Y, w: 48, h: 44, type: 'obstacle', magnetic: false },
+    // Low step obstacle before exit
+    { x: 640, y: FLOOR_Y - 36, w: 44, h: 36, type: 'obstacle', magnetic: false },
   ];
+
+  // Goal portal at the end of Step 2
+  const goal = { x: WIDTH - WALL_T - 72, y: FLOOR_Y - 72, w: 46, h: 72 };
 
   const bgLights = [180, 480, 780];
   const bgPipes = [
@@ -206,6 +202,10 @@
     if (game.mode === 'ready') {
       game.mode = 'playing';
       updateHud();
+      return;
+    }
+    if (game.mode === 'won') {
+      resetGame();
       return;
     }
     rotateSurface(2);
@@ -496,6 +496,13 @@
       p.vx *= 0.94;
       p.vy *= 0.94;
     }
+
+    // Check goal portal (Level 1 complete)
+    if (rectsOverlap(player, goal)) {
+      game.mode = 'won';
+      spawnParticles(18, true);
+      updateHud();
+    }
   }
 
   function drawBackground() {
@@ -676,6 +683,38 @@
     for (const s of solids) {
       drawMetalBlock(s);
     }
+
+    // Guided Level 1 diegetic step markers
+    ctx.textAlign = 'center';
+    ctx.font = '700 13px system-ui, -apple-system, sans-serif';
+
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.8)';
+    ctx.fillText('STEP 1', 210, 140);
+    ctx.fillStyle = 'rgba(230, 237, 247, 0.72)';
+    ctx.font = '500 12px system-ui, -apple-system, sans-serif';
+    ctx.fillText('Press SPACE to flip up', 210, 158);
+    ctx.fillText('▲', 210, 120);
+
+    ctx.fillStyle = 'rgba(249, 115, 22, 0.85)';
+    ctx.font = '700 13px system-ui, -apple-system, sans-serif';
+    ctx.fillText('STEP 2', 505, 118);
+    ctx.fillStyle = 'rgba(230, 237, 247, 0.72)';
+    ctx.font = '500 12px system-ui, -apple-system, sans-serif';
+    ctx.fillText('Cross ceiling, then flip down', 505, 136);
+    ctx.fillText('→', 505, 154);
+
+    // Goal Exit Portal
+    const pulse = 0.65 + Math.sin(game.elapsed * 5) * 0.25;
+    ctx.fillStyle = `rgba(34, 197, 94, ${0.18 * pulse})`;
+    ctx.fillRect(goal.x - 8, goal.y - 6, goal.w + 16, goal.h + 12);
+    ctx.fillStyle = '#0f2e1f';
+    ctx.fillRect(goal.x, goal.y, goal.w, goal.h);
+    ctx.strokeStyle = `rgba(74, 222, 128, ${pulse})`;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(goal.x, goal.y, goal.w, goal.h);
+    ctx.fillStyle = '#86efac';
+    ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+    ctx.fillText('EXIT', goal.x + goal.w / 2, goal.y - 10);
   }
 
   function drawParticles() {
@@ -750,21 +789,25 @@
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#e6edf7';
+    ctx.fillStyle = game.mode === 'won' ? '#86efac' : '#e6edf7';
     ctx.font = '700 32px system-ui, -apple-system, sans-serif';
-    ctx.fillText(
-      game.mode === 'ready' ? 'MAGNET BOOTS' : 'PAUSED',
-      WIDTH / 2,
-      HEIGHT / 2 - 12
-    );
+    const titleText =
+      game.mode === 'ready'
+        ? 'MAGNET BOOTS'
+        : game.mode === 'won'
+          ? 'LEVEL 1 COMPLETE'
+          : 'PAUSED';
+    ctx.fillText(titleText, WIDTH / 2, HEIGHT / 2 - 12);
 
     ctx.fillStyle = '#8b9bb4';
     ctx.font = '500 16px system-ui, -apple-system, sans-serif';
-    ctx.fillText(
-      game.mode === 'ready' ? 'Press SPACE to start' : 'Press P to resume',
-      WIDTH / 2,
-      HEIGHT / 2 + 22
-    );
+    const subText =
+      game.mode === 'ready'
+        ? 'Press SPACE to start'
+        : game.mode === 'won'
+          ? 'Press SPACE or R to replay'
+          : 'Press P to resume';
+    ctx.fillText(subText, WIDTH / 2, HEIGHT / 2 + 22);
   }
 
   function render() {
