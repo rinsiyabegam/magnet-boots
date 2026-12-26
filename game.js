@@ -15,15 +15,21 @@
 
   // Game configuration
   const CONFIG = {
-    moveSpeed: 280,
-    gravity: 1400,
+    moveSpeed: 290,
+    accel: 2200,
+    friction: 1800,
+    gravity: 1450,
+    jumpSpeed: 540,
     maxFallSpeed: 760,
+    coyoteTime: 0.1,
+    jumpBuffer: 0.1,
   };
 
   // Input state
   const keys = {
     left: false,
     right: false,
+    jumpHeld: false,
   };
 
   // Core game state
@@ -42,7 +48,11 @@
     h: 48,
     vx: 0,
     vy: 0,
+    facing: 1, // 1 = right, -1 = left
     grounded: false,
+    coyoteTimer: 0,
+    jumpBufferTimer: 0,
+    animTime: 0,
   };
 
   // Level geometry: floors, metal ceilings, metal walls, and platforms
@@ -84,7 +94,11 @@
     player.y = FLOOR_Y - player.h;
     player.vx = 0;
     player.vy = 0;
+    player.facing = 1;
     player.grounded = true;
+    player.coyoteTimer = 0;
+    player.jumpBufferTimer = 0;
+    player.animTime = 0;
 
     updateHud();
   }
@@ -106,6 +120,7 @@
     if (game.mode === 'playing') {
       game.gravityDir *= -1;
       player.grounded = false;
+      player.coyoteTimer = 0;
       updateHud();
     }
   }
@@ -119,6 +134,14 @@
     updateHud();
   }
 
+  function triggerJump() {
+    if (game.mode === 'ready') {
+      game.mode = 'playing';
+      updateHud();
+    }
+    player.jumpBufferTimer = CONFIG.jumpBuffer;
+  }
+
   // Input listeners
   window.addEventListener('keydown', (e) => {
     if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) {
@@ -127,6 +150,10 @@
 
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
     if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+    if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+      keys.jumpHeld = true;
+      if (!e.repeat) triggerJump();
+    }
 
     if (e.repeat) return;
 
@@ -138,6 +165,13 @@
   window.addEventListener('keyup', (e) => {
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
     if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+    if (e.code === 'ArrowUp' || e.code === 'KeyW') {
+      keys.jumpHeld = false;
+      // Variable jump height: cut upward velocity if jump is released early
+      if (player.vy * game.gravityDir < 0) {
+        player.vy *= 0.5;
+      }
+    }
   });
 
   function rectsOverlap(a, b) {
@@ -149,18 +183,32 @@
     );
   }
 
+  function approach(current, target, maxDelta) {
+    if (current < target) return Math.min(current + maxDelta, target);
+    if (current > target) return Math.max(current - maxDelta, target);
+    return target;
+  }
+
   function update(dt) {
     if (game.mode !== 'playing') return;
 
     game.elapsed += dt;
 
-    // Horizontal movement & wall collisions
+    // Horizontal movement with acceleration & friction
     let moveDir = 0;
     if (keys.left) moveDir -= 1;
     if (keys.right) moveDir += 1;
-    player.vx = moveDir * CONFIG.moveSpeed;
+
+    if (moveDir !== 0) {
+      player.facing = moveDir;
+      player.vx = approach(player.vx, moveDir * CONFIG.moveSpeed, CONFIG.accel * dt);
+    } else {
+      player.vx = approach(player.vx, 0, CONFIG.friction * dt);
+    }
+
     player.x += player.vx * dt;
 
+    // X-axis collision resolution
     for (const s of solids) {
       if (!rectsOverlap(player, s)) continue;
       if (player.vx > 0) {
@@ -171,7 +219,26 @@
       player.vx = 0;
     }
 
-    // Vertical gravity movement & floor/ceiling/platform collisions
+    // Update coyote & jump buffer timers
+    if (player.grounded) {
+      player.coyoteTimer = CONFIG.coyoteTime;
+    } else {
+      player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
+    }
+
+    if (player.jumpBufferTimer > 0) {
+      player.jumpBufferTimer = Math.max(0, player.jumpBufferTimer - dt);
+    }
+
+    // Execute buffered jump if grounded (or within coyote time)
+    if (player.jumpBufferTimer > 0 && player.coyoteTimer > 0) {
+      player.vy = -CONFIG.jumpSpeed * game.gravityDir;
+      player.grounded = false;
+      player.coyoteTimer = 0;
+      player.jumpBufferTimer = 0;
+    }
+
+    // Vertical gravity movement
     player.vy += CONFIG.gravity * game.gravityDir * dt;
     if (player.vy > CONFIG.maxFallSpeed) player.vy = CONFIG.maxFallSpeed;
     if (player.vy < -CONFIG.maxFallSpeed) player.vy = -CONFIG.maxFallSpeed;
@@ -179,6 +246,7 @@
     player.y += player.vy * dt;
     player.grounded = false;
 
+    // Y-axis collision resolution
     for (const s of solids) {
       if (!rectsOverlap(player, s)) continue;
       if (player.vy > 0) {
@@ -191,10 +259,16 @@
         if (game.gravityDir === -1) player.grounded = true;
       }
     }
+
+    // Walk animation phase
+    if (player.grounded && Math.abs(player.vx) > 20) {
+      player.animTime += dt * 12;
+    } else {
+      player.animTime = 0;
+    }
   }
 
   function drawBackground() {
-    // Deep industrial base gradient
     const bgGrad = ctx.createLinearGradient(0, CEIL_Y, 0, FLOOR_Y);
     bgGrad.addColorStop(0, '#0c1320');
     bgGrad.addColorStop(0.5, '#111a2b');
@@ -229,7 +303,6 @@
       ctx.fillRect(pipe.x, CEIL_Y, pipe.w, FLOOR_Y - CEIL_Y);
       ctx.fillStyle = 'rgba(148, 163, 184, 0.12)';
       ctx.fillRect(pipe.x + 2, CEIL_Y, 3, FLOOR_Y - CEIL_Y);
-      // Pipe clamps
       ctx.fillStyle = '#253247';
       for (let y = CEIL_Y + 40; y < FLOOR_Y; y += 90) {
         ctx.fillRect(pipe.x - 2, y, pipe.w + 4, 8);
@@ -250,14 +323,13 @@
       ctx.closePath();
       ctx.fill();
 
-      // Light fixture housing
       ctx.fillStyle = '#2c3c56';
       ctx.fillRect(lx - 30, CEIL_Y, 60, 8);
       ctx.fillStyle = '#bae6fd';
       ctx.fillRect(lx - 22, CEIL_Y + 5, 44, 3);
     }
 
-    // Subtle horizontal polarity guide stripe in the middle of the chamber
+    // Subtle horizontal polarity guide stripe
     ctx.strokeStyle =
       game.gravityDir === 1 ? 'rgba(56, 189, 248, 0.08)' : 'rgba(249, 115, 22, 0.08)';
     ctx.setLineDash([12, 12]);
@@ -279,7 +351,6 @@
   }
 
   function drawMetalBlock(s) {
-    // Base brushed-metal fill
     const grad = ctx.createLinearGradient(s.x, s.y, s.x, s.y + s.h);
     if (s.type === 'wall') {
       grad.addColorStop(0, '#334155');
@@ -292,13 +363,11 @@
     ctx.fillStyle = grad;
     ctx.fillRect(s.x, s.y, s.w, s.h);
 
-    // Subtle bevel border
     ctx.strokeStyle = '#475569';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(s.x + 0.75, s.y + 0.75, s.w - 1.5, s.h - 1.5);
 
     if (s.type === 'wall') {
-      // Vertical rivets along metal walls
       ctx.fillStyle = '#0b0f17';
       for (let ry = s.y + 18; ry < s.y + s.h - 10; ry += 38) {
         ctx.beginPath();
@@ -306,7 +375,6 @@
         ctx.arc(s.x + s.w - 8, ry, 2.2, 0, Math.PI * 2);
         ctx.fill();
       }
-      // Subtle diagonal warning stripes on inner pillar
       if (s.x > WALL_T && s.x < WIDTH - WALL_T) {
         ctx.save();
         ctx.beginPath();
@@ -326,7 +394,6 @@
       drawRivets(s.x, s.y, s.w, s.h);
     }
 
-    // Magnetic contact strips (blue = top/down polarity, orange = bottom/up polarity)
     if (s.magnetic) {
       if (s.type === 'floor' || s.type === 'platform') {
         ctx.fillStyle = '#38bdf8';
@@ -348,22 +415,44 @@
   function drawPlayer() {
     const isDown = game.gravityDir === 1;
     const bootColor = isDown ? '#38bdf8' : '#f97316';
+    const stride = player.grounded ? Math.sin(player.animTime) * 4 : 0;
 
-    // Body
-    ctx.fillStyle = '#e6edf7';
-    ctx.fillRect(player.x + 4, player.y + 6, player.w - 8, player.h - 12);
+    ctx.save();
+    // Flip character vertically around center when gravity is inverted
+    ctx.translate(player.x + player.w / 2, player.y + player.h / 2);
+    ctx.scale(player.facing, game.gravityDir);
 
-    // Visor
-    ctx.fillStyle = '#0b0f17';
-    ctx.fillRect(player.x + 8, player.y + 12, player.w - 16, 8);
+    const hw = player.w / 2;
+    const hh = player.h / 2;
 
-    // Magnet boots (highlight edge facing current gravity direction)
+    // Subtle boot glow
+    ctx.fillStyle = isDown ? 'rgba(56, 189, 248, 0.25)' : 'rgba(249, 115, 22, 0.25)';
+    ctx.fillRect(-hw - 2, hh - 9, player.w + 4, 12);
+
+    // Legs / boots
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(-hw + 4 + stride, hh - 16, 9, 10);
+    ctx.fillRect(hw - 13 - stride, hh - 16, 9, 10);
+
     ctx.fillStyle = bootColor;
-    if (isDown) {
-      ctx.fillRect(player.x, player.y + player.h - 8, player.w, 8);
-    } else {
-      ctx.fillRect(player.x, player.y, player.w, 8);
-    }
+    ctx.fillRect(-hw + 2 + stride, hh - 8, 12, 8);
+    ctx.fillRect(hw - 14 - stride, hh - 8, 12, 8);
+
+    // Torso
+    ctx.fillStyle = '#e6edf7';
+    ctx.fillRect(-hw + 5, -hh + 16, player.w - 10, 18);
+
+    // Helmet
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillRect(-hw + 4, -hh + 2, player.w - 8, 16);
+
+    // Visor facing right in local space
+    ctx.fillStyle = '#0b0f17';
+    ctx.fillRect(-1, -hh + 6, 11, 7);
+    ctx.fillStyle = bootColor;
+    ctx.fillRect(5, -hh + 7, 4, 5);
+
+    ctx.restore();
   }
 
   function drawOverlay() {
