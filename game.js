@@ -3,6 +3,7 @@
 
   const canvas = document.getElementById('game-canvas');
   const ctx = canvas.getContext('2d');
+  const levelBadge = document.getElementById('level-badge');
   const statusBadge = document.getElementById('status-badge');
   const bootsBadge = document.getElementById('boots-badge');
   const polarityBadge = document.getElementById('polarity-badge');
@@ -48,6 +49,7 @@
   // Core game state
   const game = {
     mode: 'ready', // 'ready' | 'playing' | 'paused' | 'won'
+    levelIndex: 0,
     surfaceDir: 'down', // 'down' | 'up' | 'left' | 'right'
     bootsOn: true,
     elapsed: 0,
@@ -80,36 +82,79 @@
   // Magnetic attachment & detachment particles
   let particles = [];
 
-  // Level 1: Guided two-step layout introducing Magnet Boots polarity flipping
-  const solids = [
-    // Outer chamber
+  const OUTER_WALLS = [
     { x: 0, y: 0, w: WIDTH, h: CEIL_Y, type: 'ceiling', magnetic: true },
     { x: 0, y: FLOOR_Y, w: WIDTH, h: HEIGHT - FLOOR_Y, type: 'floor', magnetic: true },
     { x: 0, y: CEIL_Y, w: WALL_T, h: FLOOR_Y - CEIL_Y, type: 'wall', magnetic: true },
     { x: WIDTH - WALL_T, y: CEIL_Y, w: WALL_T, h: FLOOR_Y - CEIL_Y, type: 'wall', magnetic: true },
-
-    // Step 1 barrier: forces flipping to the ceiling to cross over
-    { x: 350, y: 240, w: 46, h: FLOOR_Y - 240, type: 'wall', magnetic: false },
-
-    // Step 2 overhead deck: guides player to flip back down to the floor exit
-    { x: 560, y: 220, w: 200, h: 24, type: 'platform', magnetic: true },
-
-    // Low step obstacle before exit
-    { x: 640, y: FLOOR_Y - 36, w: 44, h: 36, type: 'obstacle', magnetic: false },
   ];
 
-  // Goal portal at the end of Step 2
-  const goal = { x: WIDTH - WALL_T - 72, y: FLOOR_Y - 72, w: 46, h: 72 };
-
-  // Stationary hazard obstacles (spike strips) requiring careful magnetic boot use
-  const hazards = [
-    // Floor spikes in front of Step 1 barrier
-    { x: 256, y: FLOOR_Y - 14, w: 94, h: 14, side: 'floor' },
-    // Ceiling spikes directly above the exit zone
-    { x: 740, y: CEIL_Y, w: 120, h: 14, side: 'ceiling' },
-    // Small spike pad on top of the Step 2 deck
-    { x: 632, y: 206, w: 56, h: 14, side: 'floor' },
+  // Level definitions
+  const LEVELS = [
+    {
+      name: 'LEVEL 1',
+      spawn: { x: 84, y: FLOOR_Y - 38 },
+      requireCeiling: true,
+      showTutorial: true,
+      solids: [
+        ...OUTER_WALLS,
+        { x: 350, y: 240, w: 46, h: FLOOR_Y - 240, type: 'wall', magnetic: false },
+        { x: 560, y: 220, w: 200, h: 24, type: 'platform', magnetic: true },
+        { x: 640, y: FLOOR_Y - 36, w: 44, h: 36, type: 'obstacle', magnetic: false },
+      ],
+      hazards: [
+        { x: 256, y: FLOOR_Y - 14, w: 94, h: 14, side: 'floor' },
+        { x: 740, y: CEIL_Y, w: 120, h: 14, side: 'ceiling' },
+        { x: 632, y: 206, w: 56, h: 14, side: 'floor' },
+      ],
+      goal: { x: WIDTH - WALL_T - 72, y: FLOOR_Y - 72, w: 46, h: 72 },
+    },
+    {
+      name: 'LEVEL 2',
+      spawn: { x: 70, y: FLOOR_Y - 38 },
+      requireCeiling: true,
+      showTutorial: false,
+      solids: [
+        ...OUTER_WALLS,
+        // Lower-left magnetic step up
+        { x: 165, y: 370, w: 110, h: 24, type: 'platform', magnetic: true },
+        // First vertical magnetic pillar from ceiling
+        { x: 300, y: CEIL_Y, w: 36, h: 230, type: 'wall', magnetic: true },
+        // Mid-lower magnetic bridge
+        { x: 390, y: 350, w: 140, h: 24, type: 'platform', magnetic: true },
+        // Second vertical magnetic pillar from floor
+        { x: 580, y: 240, w: 36, h: FLOOR_Y - 240, type: 'wall', magnetic: true },
+        // Upper-right magnetic landing deck near exit
+        { x: 720, y: 185, w: 204, h: 24, type: 'platform', magnetic: true },
+        // Central obstacle block
+        { x: 436, y: 314, w: 42, h: 36, type: 'obstacle', magnetic: false },
+      ],
+      hazards: [
+        // Floor spikes under the first ceiling pillar
+        { x: 250, y: FLOOR_Y - 14, w: 180, h: 14, side: 'floor' },
+        // Floor spikes before the second pillar
+        { x: 496, y: FLOOR_Y - 14, w: 84, h: 14, side: 'floor' },
+        // Ceiling spikes between pillars
+        { x: 410, y: CEIL_Y, w: 140, h: 14, side: 'ceiling' },
+        // Floor spikes beneath the upper-right exit deck
+        { x: 660, y: FLOOR_Y - 14, w: 200, h: 14, side: 'floor' },
+      ],
+      goal: { x: WIDTH - WALL_T - 66, y: 185 - 72, w: 46, h: 72 },
+    },
   ];
+
+  let solids = LEVELS[0].solids;
+  let hazards = LEVELS[0].hazards;
+  let goal = LEVELS[0].goal;
+
+  function loadLevel(index) {
+    game.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, index));
+    const lvl = LEVELS[game.levelIndex];
+    solids = lvl.solids;
+    hazards = lvl.hazards;
+    goal = lvl.goal;
+    resetGame();
+  }
 
   const bgLights = [180, 480, 780];
   const bgPipes = [
@@ -132,8 +177,9 @@
     game.deaths = 0;
     game.usedCeiling = false;
 
-    player.x = 84;
-    player.y = FLOOR_Y - player.h;
+    const lvl = LEVELS[game.levelIndex];
+    player.x = lvl.spawn.x;
+    player.y = lvl.spawn.y;
     player.vx = 0;
     player.vy = 0;
     player.facing = 1;
@@ -153,6 +199,7 @@
 
   function updateHud() {
     const dir = getDir();
+    levelBadge.textContent = `LEVEL ${game.levelIndex + 1}/${LEVELS.length}`;
     statusBadge.textContent = game.mode.toUpperCase();
     bootsBadge.textContent = game.bootsOn ? 'BOOTS: ON' : 'BOOTS: OFF';
     bootsBadge.className = `badge ${game.bootsOn ? (dir.isAlt ? 'polarity-up' : 'polarity-down') : ''}`;
@@ -222,7 +269,11 @@
       return;
     }
     if (game.mode === 'won') {
-      resetGame();
+      if (game.levelIndex < LEVELS.length - 1) {
+        loadLevel(game.levelIndex + 1);
+      } else {
+        loadLevel(0);
+      }
       return;
     }
     rotateSurface(2);
@@ -520,10 +571,11 @@
     // Check stationary hazards
     for (const h of hazards) {
       if (rectsOverlap(player, h)) {
+        const lvl = LEVELS[game.levelIndex];
         game.deaths += 1;
         spawnParticles(14, false);
-        player.x = 84;
-        player.y = FLOOR_Y - player.h;
+        player.x = lvl.spawn.x;
+        player.y = lvl.spawn.y;
         player.vx = 0;
         player.vy = 0;
         game.surfaceDir = 'down';
@@ -724,23 +776,25 @@
     }
 
     // Guided Level 1 diegetic step markers
-    ctx.textAlign = 'center';
-    ctx.font = '700 13px system-ui, -apple-system, sans-serif';
+    if (LEVELS[game.levelIndex].showTutorial) {
+      ctx.textAlign = 'center';
+      ctx.font = '700 13px system-ui, -apple-system, sans-serif';
 
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.8)';
-    ctx.fillText('STEP 1', 210, 140);
-    ctx.fillStyle = 'rgba(230, 237, 247, 0.72)';
-    ctx.font = '500 12px system-ui, -apple-system, sans-serif';
-    ctx.fillText('Press SPACE to flip up', 210, 158);
-    ctx.fillText('▲', 210, 120);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.8)';
+      ctx.fillText('STEP 1', 210, 140);
+      ctx.fillStyle = 'rgba(230, 237, 247, 0.72)';
+      ctx.font = '500 12px system-ui, -apple-system, sans-serif';
+      ctx.fillText('Press SPACE to flip up', 210, 158);
+      ctx.fillText('▲', 210, 120);
 
-    ctx.fillStyle = 'rgba(249, 115, 22, 0.85)';
-    ctx.font = '700 13px system-ui, -apple-system, sans-serif';
-    ctx.fillText('STEP 2', 505, 118);
-    ctx.fillStyle = 'rgba(230, 237, 247, 0.72)';
-    ctx.font = '500 12px system-ui, -apple-system, sans-serif';
-    ctx.fillText('Cross ceiling, then flip down', 505, 136);
-    ctx.fillText('→', 505, 154);
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.85)';
+      ctx.font = '700 13px system-ui, -apple-system, sans-serif';
+      ctx.fillText('STEP 2', 505, 118);
+      ctx.fillStyle = 'rgba(230, 237, 247, 0.72)';
+      ctx.font = '500 12px system-ui, -apple-system, sans-serif';
+      ctx.fillText('Cross ceiling, then flip down', 505, 136);
+      ctx.fillText('→', 505, 154);
+    }
 
     // Stationary hazard spike strips
     for (const h of hazards) {
@@ -862,17 +916,20 @@
       game.mode === 'ready'
         ? 'MAGNET BOOTS'
         : game.mode === 'won'
-          ? 'LEVEL 1 COMPLETE'
+          ? `${LEVELS[game.levelIndex].name} COMPLETE`
           : 'PAUSED';
     ctx.fillText(titleText, WIDTH / 2, HEIGHT / 2 - 12);
 
     ctx.fillStyle = '#8b9bb4';
     ctx.font = '500 16px system-ui, -apple-system, sans-serif';
+    const hasNext = game.levelIndex < LEVELS.length - 1;
     const subText =
       game.mode === 'ready'
         ? 'Press SPACE to start'
         : game.mode === 'won'
-          ? 'Press SPACE or R to replay'
+          ? hasNext
+            ? 'Press SPACE for Level 2  •  R to replay'
+            : 'Press SPACE to play again  •  R to replay'
           : 'Press P to resume';
     ctx.fillText(subText, WIDTH / 2, HEIGHT / 2 + 22);
 
