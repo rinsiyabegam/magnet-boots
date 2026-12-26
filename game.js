@@ -154,6 +154,50 @@
         { type: 'laser', x: 676, y: CEIL_Y, w: 10, h: FLOOR_Y - CEIL_Y, cycle: 3.4, onTime: 1.1, warnTime: 0.6, phase: 0.5 },
       ],
     },
+    {
+      name: 'LEVEL 3',
+      spawn: { x: 66, y: FLOOR_Y - 38 },
+      requireCeiling: true,
+      showTutorial: false,
+      solids: [
+        ...OUTER_WALLS,
+        // Narrow magnetic stepping platforms
+        { x: 150, y: 380, w: 72, h: 20, type: 'platform', magnetic: true },
+        { x: 280, y: 270, w: 68, h: 20, type: 'platform', magnetic: true },
+        // Staggered vertical magnetic pillars
+        { x: 400, y: CEIL_Y, w: 30, h: 220, type: 'wall', magnetic: true },
+        { x: 520, y: 230, w: 30, h: FLOOR_Y - 230, type: 'wall', magnetic: true },
+        // Narrow high bridge for Target B
+        { x: 600, y: 155, w: 80, h: 20, type: 'platform', magnetic: true },
+        // Narrow lower-right recovery ledge
+        { x: 700, y: 355, w: 78, h: 20, type: 'platform', magnetic: true },
+        // Final exit perch
+        { x: 810, y: 220, w: 114, h: 22, type: 'platform', magnetic: true },
+        // Solid block forcing a flip near the first pillar
+        { x: 446, y: FLOOR_Y - 46, w: 42, h: 46, type: 'obstacle', magnetic: false },
+      ],
+      hazards: [
+        { x: 180, y: FLOOR_Y - 14, w: 240, h: 14, side: 'floor' },
+        { x: 550, y: FLOOR_Y - 14, w: 300, h: 14, side: 'floor' },
+        { x: 220, y: CEIL_Y, w: 160, h: 14, side: 'ceiling' },
+        { x: 690, y: CEIL_Y, w: 150, h: 14, side: 'ceiling' },
+      ],
+      goal: { x: WIDTH - WALL_T - 64, y: 220 - 72, w: 46, h: 72 },
+      targets: [
+        { x: 298, y: 226, w: 28, h: 28, label: 'A', collected: false },
+        { x: 626, y: 112, w: 28, h: 28, label: 'B', collected: false },
+      ],
+      dynamicHazards: [
+        // Fast horizontal drone sweeping mid-chamber
+        { type: 'mover', x1: 220, y1: 180, x2: 360, y2: 180, w: 24, h: 24, speed: 2.3, phase: 0 },
+        // Vertical drone guarding the right corridor
+        { type: 'mover', x1: 760, y1: 130, x2: 760, y2: 310, w: 24, h: 24, speed: 2.1, phase: 1.2 },
+        // Timed laser gate between the two pillars
+        { type: 'laser', x: 472, y: CEIL_Y, w: 10, h: FLOOR_Y - CEIL_Y, cycle: 2.9, onTime: 1.0, warnTime: 0.55, phase: 0.2 },
+        // Second timed laser gate near the exit perch
+        { type: 'laser', x: 682, y: CEIL_Y, w: 10, h: FLOOR_Y - CEIL_Y, cycle: 3.1, onTime: 1.0, warnTime: 0.55, phase: 1.5 },
+      ],
+    },
   ];
 
   let solids = LEVELS[0].solids;
