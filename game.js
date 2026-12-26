@@ -4,6 +4,7 @@
   const canvas = document.getElementById('game-canvas');
   const ctx = canvas.getContext('2d');
   const levelBadge = document.getElementById('level-badge');
+  const scoreBadge = document.getElementById('score-badge');
   const targetsBadge = document.getElementById('targets-badge');
   const statusBadge = document.getElementById('status-badge');
   const bootsBadge = document.getElementById('boots-badge');
@@ -54,6 +55,7 @@
     surfaceDir: 'down', // 'down' | 'up' | 'left' | 'right'
     bootsOn: true,
     elapsed: 0,
+    score: 0,
     flips: 0,
     deaths: 0,
     usedCeiling: false,
@@ -233,6 +235,7 @@
     game.surfaceDir = 'down';
     game.bootsOn = true;
     game.elapsed = 0;
+    game.score = 0;
     game.flips = 0;
     game.deaths = 0;
     game.usedCeiling = false;
@@ -261,6 +264,7 @@
   function updateHud() {
     const dir = getDir();
     levelBadge.textContent = `LEVEL ${game.levelIndex + 1}/${LEVELS.length}`;
+    scoreBadge.textContent = `SCORE: ${game.score}`;
     if (targets.length > 0) {
       const done = targets.filter((t) => t.collected).length;
       targetsBadge.style.display = 'inline-block';
@@ -497,6 +501,7 @@
   function resetPlayerToSpawn() {
     const lvl = LEVELS[game.levelIndex];
     game.deaths += 1;
+    game.score = Math.max(0, game.score - 50);
     spawnParticles(14, false);
     player.x = lvl.spawn.x;
     player.y = lvl.spawn.y;
@@ -635,14 +640,16 @@
       player.animTime = 0;
     }
 
-    // Trigger attach/detach feedback animations
+    // Trigger attach/detach feedback animations & navigation reward
     if (player.magnetized && !player.wasMagnetized) {
       player.scaleX = 1.24;
       player.scaleY = 0.78;
       spawnParticles(10, true);
+      game.score += 25;
       if (game.surfaceDir === 'up') {
         game.usedCeiling = true;
       }
+      updateHud();
     } else if (!player.magnetized && player.wasMagnetized) {
       player.scaleX = 0.86;
       player.scaleY = 1.18;
@@ -696,6 +703,7 @@
     for (const t of targets) {
       if (!t.collected && rectsOverlap(player, t)) {
         t.collected = true;
+        game.score += 250;
         spawnParticles(14, true);
         updateHud();
       }
@@ -704,6 +712,9 @@
     // Check goal portal (requires ceiling verification & all targets collected)
     const allTargetsCollected = targets.every((t) => t.collected);
     if (game.usedCeiling && allTargetsCollected && rectsOverlap(player, goal)) {
+      const noHitBonus = game.deaths === 0 ? 300 : 0;
+      const speedBonus = Math.max(0, Math.round(250 - game.elapsed * 10));
+      game.score += 500 + noHitBonus + speedBonus;
       game.mode = 'won';
       spawnParticles(18, true);
       updateHud();
@@ -1141,7 +1152,7 @@
       ctx.fillStyle = '#e6edf7';
       ctx.font = '500 14px system-ui, -apple-system, sans-serif';
       ctx.fillText(
-        `Time: ${game.elapsed.toFixed(1)}s  •  Flips: ${game.flips}  •  Retries: ${game.deaths}  •  Ceiling Check: ✓`,
+        `Score: ${game.score}  •  Time: ${game.elapsed.toFixed(1)}s  •  Flips: ${game.flips}  •  Retries: ${game.deaths}`,
         WIDTH / 2,
         HEIGHT / 2 + 54
       );
