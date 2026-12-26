@@ -110,6 +110,7 @@
       ],
       goal: { x: WIDTH - WALL_T - 72, y: FLOOR_Y - 72, w: 46, h: 72 },
       targets: [],
+      dynamicHazards: [],
     },
     {
       name: 'LEVEL 2',
@@ -146,6 +147,12 @@
         { x: 206, y: 74, w: 28, h: 28, label: 'A', collected: false },
         { x: 444, y: 266, w: 28, h: 28, label: 'B', collected: false },
       ],
+      dynamicHazards: [
+        // Moving plasma drone patrolling horizontally between the two pillars
+        { type: 'mover', x1: 356, y1: 180, x2: 530, y2: 180, w: 26, h: 26, speed: 1.5, phase: 0 },
+        // Timed vertical laser gate guarding the approach to the exit deck
+        { type: 'laser', x: 676, y: CEIL_Y, w: 10, h: FLOOR_Y - CEIL_Y, cycle: 3.4, onTime: 1.1, warnTime: 0.6, phase: 0.5 },
+      ],
     },
   ];
 
@@ -153,6 +160,7 @@
   let hazards = LEVELS[0].hazards;
   let goal = LEVELS[0].goal;
   let targets = LEVELS[0].targets.map((t) => ({ ...t }));
+  let dynamicHazards = LEVELS[0].dynamicHazards;
 
   function loadLevel(index) {
     game.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, index));
@@ -160,6 +168,7 @@
     solids = lvl.solids;
     hazards = lvl.hazards;
     goal = lvl.goal;
+    dynamicHazards = lvl.dynamicHazards;
     resetGame();
   }
 
@@ -419,6 +428,44 @@
     return target;
   }
 
+  function getDynamicHazardRect(dh) {
+    if (dh.type === 'mover') {
+      const t = 0.5 + 0.5 * Math.sin(game.elapsed * dh.speed + dh.phase);
+      return {
+        x: dh.x1 + (dh.x2 - dh.x1) * t,
+        y: dh.y1 + (dh.y2 - dh.y1) * t,
+        w: dh.w,
+        h: dh.h,
+        active: true,
+        state: 'on',
+      };
+    }
+    // Timed laser beam
+    const localT = (game.elapsed + dh.phase) % dh.cycle;
+    const warnStart = dh.cycle - dh.onTime - dh.warnTime;
+    const onStart = dh.cycle - dh.onTime;
+    let state = 'off';
+    if (localT >= onStart) state = 'on';
+    else if (localT >= warnStart) state = 'warn';
+    return { x: dh.x, y: dh.y, w: dh.w, h: dh.h, active: state === 'on', state };
+  }
+
+  function resetPlayerToSpawn() {
+    const lvl = LEVELS[game.levelIndex];
+    game.deaths += 1;
+    spawnParticles(14, false);
+    player.x = lvl.spawn.x;
+    player.y = lvl.spawn.y;
+    player.vx = 0;
+    player.vy = 0;
+    game.surfaceDir = 'down';
+    game.bootsOn = true;
+    player.grounded = true;
+    player.magnetized = true;
+    player.wasMagnetized = true;
+    updateHud();
+  }
+
   function update(dt) {
     if (game.mode !== 'playing') return;
 
@@ -587,19 +634,16 @@
     // Check stationary hazards
     for (const h of hazards) {
       if (rectsOverlap(player, h)) {
-        const lvl = LEVELS[game.levelIndex];
-        game.deaths += 1;
-        spawnParticles(14, false);
-        player.x = lvl.spawn.x;
-        player.y = lvl.spawn.y;
-        player.vx = 0;
-        player.vy = 0;
-        game.surfaceDir = 'down';
-        game.bootsOn = true;
-        player.grounded = true;
-        player.magnetized = true;
-        player.wasMagnetized = true;
-        updateHud();
+        resetPlayerToSpawn();
+        return;
+      }
+    }
+
+    // Check dynamic hazards (moving drones & timed lasers)
+    for (const dh of dynamicHazards) {
+      const r = getDynamicHazardRect(dh);
+      if (r.active && rectsOverlap(player, r)) {
+        resetPlayerToSpawn();
         return;
       }
     }
@@ -847,6 +891,55 @@
         ctx.fillRect(h.x, h.y + h.h - 3, h.w, 3);
       } else {
         ctx.fillRect(h.x, h.y, h.w, 3);
+      }
+    }
+
+    // Dynamic hazards (moving drones & timed lasers)
+    for (const dh of dynamicHazards) {
+      const r = getDynamicHazardRect(dh);
+      if (dh.type === 'mover') {
+        // Patrol rail
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.25)';
+        ctx.setLineDash([5, 5]);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(dh.x1 + dh.w / 2, dh.y1 + dh.h / 2);
+        ctx.lineTo(dh.x2 + dh.w / 2, dh.y2 + dh.h / 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Glowing drone body
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
+        ctx.beginPath();
+        ctx.arc(r.x + r.w / 2, r.y + r.h / 2, r.w * 0.72, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4);
+        ctx.fillStyle = '#fecaca';
+        ctx.fillRect(r.x + 8, r.y + 8, r.w - 16, r.h - 16);
+      } else {
+        // Laser emitter caps
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(r.x - 5, r.y, r.w + 10, 6);
+        ctx.fillRect(r.x - 5, r.y + r.h - 6, r.w + 10, 6);
+
+        if (r.state === 'warn') {
+          ctx.strokeStyle = 'rgba(251, 191, 36, 0.75)';
+          ctx.setLineDash([6, 6]);
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(r.x + r.w / 2, r.y + 6);
+          ctx.lineTo(r.x + r.w / 2, r.y + r.h - 6);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else if (r.state === 'on') {
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.32)';
+          ctx.fillRect(r.x - 6, r.y + 6, r.w + 12, r.h - 12);
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(r.x + 2, r.y + 6, r.w - 4, r.h - 12);
+          ctx.fillStyle = '#fee2e2';
+          ctx.fillRect(r.x + 4, r.y + 6, r.w - 8, r.h - 12);
+        }
       }
     }
 
