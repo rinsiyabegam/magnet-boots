@@ -5,6 +5,7 @@
   const ctx = canvas.getContext('2d');
   const levelBadge = document.getElementById('level-badge');
   const scoreBadge = document.getElementById('score-badge');
+  const timeBadge = document.getElementById('time-badge');
   const targetsBadge = document.getElementById('targets-badge');
   const statusBadge = document.getElementById('status-badge');
   const bootsBadge = document.getElementById('boots-badge');
@@ -50,11 +51,12 @@
 
   // Core game state
   const game = {
-    mode: 'ready', // 'ready' | 'playing' | 'paused' | 'won'
+    mode: 'ready', // 'ready' | 'playing' | 'paused' | 'won' | 'timeout'
     levelIndex: 0,
     surfaceDir: 'down', // 'down' | 'up' | 'left' | 'right'
     bootsOn: true,
     elapsed: 0,
+    timeLeft: 60,
     score: 0,
     flips: 0,
     deaths: 0,
@@ -96,6 +98,7 @@
   const LEVELS = [
     {
       name: 'LEVEL 1',
+      timeLimit: 60,
       spawn: { x: 84, y: FLOOR_Y - 38 },
       requireCeiling: true,
       showTutorial: true,
@@ -116,6 +119,7 @@
     },
     {
       name: 'LEVEL 2',
+      timeLimit: 75,
       spawn: { x: 70, y: FLOOR_Y - 38 },
       requireCeiling: true,
       showTutorial: false,
@@ -158,6 +162,7 @@
     },
     {
       name: 'LEVEL 3',
+      timeLimit: 90,
       spawn: { x: 66, y: FLOOR_Y - 38 },
       requireCeiling: true,
       showTutorial: false,
@@ -241,6 +246,7 @@
     game.usedCeiling = false;
 
     const lvl = LEVELS[game.levelIndex];
+    game.timeLeft = lvl.timeLimit;
     targets = lvl.targets.map((t) => ({ ...t, collected: false }));
     player.x = lvl.spawn.x;
     player.y = lvl.spawn.y;
@@ -265,6 +271,9 @@
     const dir = getDir();
     levelBadge.textContent = `LEVEL ${game.levelIndex + 1}/${LEVELS.length}`;
     scoreBadge.textContent = `SCORE: ${game.score}`;
+    const secs = Math.ceil(game.timeLeft);
+    timeBadge.textContent = `TIME: ${secs}s`;
+    timeBadge.className = `badge ${secs <= 15 ? 'polarity-up' : 'polarity-down'}`;
     if (targets.length > 0) {
       const done = targets.filter((t) => t.collected).length;
       targetsBadge.style.display = 'inline-block';
@@ -339,6 +348,10 @@
     if (game.mode === 'ready') {
       game.mode = 'playing';
       updateHud();
+      return;
+    }
+    if (game.mode === 'timeout') {
+      resetGame();
       return;
     }
     if (game.mode === 'won') {
@@ -519,6 +532,14 @@
     if (game.mode !== 'playing') return;
 
     game.elapsed += dt;
+    game.timeLeft = Math.max(0, game.timeLeft - dt);
+    if (game.timeLeft <= 0) {
+      game.mode = 'timeout';
+      updateHud();
+      return;
+    }
+    timeBadge.textContent = `TIME: ${Math.ceil(game.timeLeft)}s`;
+    timeBadge.className = `badge ${game.timeLeft <= 15 ? 'polarity-up' : 'polarity-down'}`;
     const { gx, gy } = getDir();
     const horizontalGravity = gy === 0; // attached to left or right wall
 
@@ -1125,14 +1146,17 @@
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = game.mode === 'won' ? '#86efac' : '#e6edf7';
+    ctx.fillStyle =
+      game.mode === 'won' ? '#86efac' : game.mode === 'timeout' ? '#f87171' : '#e6edf7';
     ctx.font = '700 32px system-ui, -apple-system, sans-serif';
     const titleText =
       game.mode === 'ready'
         ? 'MAGNET BOOTS'
         : game.mode === 'won'
           ? `${LEVELS[game.levelIndex].name} COMPLETE`
-          : 'PAUSED';
+          : game.mode === 'timeout'
+            ? "TIME'S UP"
+            : 'PAUSED';
     ctx.fillText(titleText, WIDTH / 2, HEIGHT / 2 - 12);
 
     ctx.fillStyle = '#8b9bb4';
@@ -1145,9 +1169,15 @@
           ? hasNext
             ? 'Press SPACE for Level 2  •  R to replay'
             : 'Press SPACE to play again  •  R to replay'
-          : 'Press P to resume';
+          : game.mode === 'timeout'
+            ? 'Press SPACE or R to retry'
+            : 'Press P to resume';
     ctx.fillText(subText, WIDTH / 2, HEIGHT / 2 + 22);
 
+    if (game.mode === 'timeout') {
+      resetGame();
+      return;
+    }
     if (game.mode === 'won') {
       ctx.fillStyle = '#e6edf7';
       ctx.font = '500 14px system-ui, -apple-system, sans-serif';
