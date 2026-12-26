@@ -26,50 +26,60 @@
     jumpBuffer: 0.1,
   };
 
+  // Gravity direction vectors for all 4 surfaces
+  const DIRS = {
+    down: { gx: 0, gy: 1, label: 'FLOOR', isAlt: false },
+    right: { gx: 1, gy: 0, label: 'RIGHT WALL', isAlt: true },
+    up: { gx: 0, gy: -1, label: 'CEILING', isAlt: true },
+    left: { gx: -1, gy: 0, label: 'LEFT WALL', isAlt: false },
+  };
+  const DIR_ORDER = ['down', 'right', 'up', 'left'];
+
   // Input state
   const keys = {
     left: false,
     right: false,
-    jumpHeld: false,
+    up: false,
+    down: false,
   };
 
   // Core game state
   const game = {
     mode: 'ready', // 'ready' | 'playing' | 'paused'
-    gravityDir: 1, // 1 = down, -1 = up
-    bootsOn: true, // Magnet boots enabled/disabled
+    surfaceDir: 'down', // 'down' | 'up' | 'left' | 'right'
+    bootsOn: true,
     elapsed: 0,
     lastTime: 0,
   };
 
-  // Player entity
+  // Player entity (uses square hitbox so 90-degree surface rotation is seamless)
   const player = {
     x: 84,
-    y: FLOOR_Y - 48,
-    w: 32,
-    h: 48,
+    y: FLOOR_Y - 38,
+    w: 38,
+    h: 38,
     vx: 0,
     vy: 0,
-    facing: 1, // 1 = right, -1 = left
+    facing: 1,
     grounded: false,
-    magnetized: false, // Currently locked onto a magnetic metal surface
+    magnetized: false,
     coyoteTimer: 0,
     jumpBufferTimer: 0,
     animTime: 0,
   };
 
-  // Level geometry: floors, metal ceilings, metal walls, and platforms
+  // Level geometry: floors, metal ceilings, metal walls, and platforms (all magnetic)
   const solids = [
     // Metal ceiling
     { x: 0, y: 0, w: WIDTH, h: CEIL_Y, type: 'ceiling', magnetic: true },
     // Metal floor
     { x: 0, y: FLOOR_Y, w: WIDTH, h: HEIGHT - FLOOR_Y, type: 'floor', magnetic: true },
-    // Outer metal walls
-    { x: 0, y: CEIL_Y, w: WALL_T, h: FLOOR_Y - CEIL_Y, type: 'wall', magnetic: false },
-    { x: WIDTH - WALL_T, y: CEIL_Y, w: WALL_T, h: FLOOR_Y - CEIL_Y, type: 'wall', magnetic: false },
+    // Outer metal walls (now magnetic for wall walking!)
+    { x: 0, y: CEIL_Y, w: WALL_T, h: FLOOR_Y - CEIL_Y, type: 'wall', magnetic: true },
+    { x: WIDTH - WALL_T, y: CEIL_Y, w: WALL_T, h: FLOOR_Y - CEIL_Y, type: 'wall', magnetic: true },
 
-    // Interior vertical metal pillar (wall)
-    { x: 462, y: 230, w: 36, h: 150, type: 'wall', magnetic: false },
+    // Interior vertical metal pillar (magnetic wall)
+    { x: 462, y: 230, w: 36, h: 150, type: 'wall', magnetic: true },
 
     // Elevated metal platforms
     { x: 140, y: 360, w: 180, h: 24, type: 'platform', magnetic: true },
@@ -79,7 +89,6 @@
     { x: 790, y: 380, w: 134, h: 24, type: 'platform', magnetic: true },
   ];
 
-  // Decorative background elements
   const bgLights = [180, 480, 780];
   const bgPipes = [
     { x: 110, w: 14 },
@@ -88,9 +97,13 @@
     { x: 842, w: 10 },
   ];
 
+  function getDir() {
+    return DIRS[game.surfaceDir];
+  }
+
   function resetGame() {
     game.mode = 'ready';
-    game.gravityDir = 1;
+    game.surfaceDir = 'down';
     game.bootsOn = true;
     game.elapsed = 0;
 
@@ -109,43 +122,51 @@
   }
 
   function updateHud() {
+    const dir = getDir();
     statusBadge.textContent = game.mode.toUpperCase();
-    const isDown = game.gravityDir === 1;
     bootsBadge.textContent = game.bootsOn ? 'BOOTS: ON' : 'BOOTS: OFF';
-    bootsBadge.className = `badge ${game.bootsOn ? (isDown ? 'polarity-down' : 'polarity-up') : ''}`;
-    polarityBadge.textContent = isDown ? 'GRAVITY: DOWN' : 'GRAVITY: UP';
-    polarityBadge.className = `badge ${isDown ? 'polarity-down' : 'polarity-up'}`;
+    bootsBadge.className = `badge ${game.bootsOn ? (dir.isAlt ? 'polarity-up' : 'polarity-down') : ''}`;
+    polarityBadge.textContent = `SURFACE: ${dir.label}`;
+    polarityBadge.className = `badge ${dir.isAlt ? 'polarity-up' : 'polarity-down'}`;
   }
 
-  function toggleBoots() {
-    if (game.mode !== 'playing') return;
-    game.bootsOn = !game.bootsOn;
-    if (!game.bootsOn && game.gravityDir === -1) {
-      // Turning boots off releases from ceilings and restores normal gravity
-      game.gravityDir = 1;
-      player.grounded = false;
-      player.magnetized = false;
+  function setSurfaceDir(newDir) {
+    if (game.mode === 'ready') {
+      game.mode = 'playing';
     }
+    if (game.mode !== 'playing') return;
+    game.bootsOn = true;
+    game.surfaceDir = newDir;
+    player.grounded = false;
+    player.magnetized = false;
+    player.coyoteTimer = 0;
     updateHud();
   }
 
-  function handleAction() {
+  function rotateSurface(step) {
+    const idx = DIR_ORDER.indexOf(game.surfaceDir);
+    const nextIdx = (idx + step + DIR_ORDER.length) % DIR_ORDER.length;
+    setSurfaceDir(DIR_ORDER[nextIdx]);
+  }
+
+  function flipOpposite() {
     if (game.mode === 'ready') {
       game.mode = 'playing';
       updateHud();
       return;
     }
+    rotateSurface(2);
+  }
 
-    if (game.mode === 'playing') {
-      if (!game.bootsOn) {
-        game.bootsOn = true;
-      }
-      game.gravityDir *= -1;
+  function toggleBoots() {
+    if (game.mode !== 'playing') return;
+    game.bootsOn = !game.bootsOn;
+    if (!game.bootsOn && game.surfaceDir !== 'down') {
+      game.surfaceDir = 'down';
       player.grounded = false;
       player.magnetized = false;
-      player.coyoteTimer = 0;
-      updateHud();
     }
+    updateHud();
   }
 
   function togglePause() {
@@ -165,36 +186,61 @@
     player.jumpBufferTimer = CONFIG.jumpBuffer;
   }
 
+  function cutJumpVelocity() {
+    const { gx, gy } = getDir();
+    if (gx === 0 && player.vy * gy < 0) player.vy *= 0.5;
+    if (gy === 0 && player.vx * gx < 0) player.vx *= 0.5;
+  }
+
   // Input listeners
   window.addEventListener('keydown', (e) => {
     if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) {
       e.preventDefault();
     }
 
-    if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
-    if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+      keys.left = true;
+      if (!e.repeat && game.surfaceDir === 'right') triggerJump();
+    }
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+      keys.right = true;
+      if (!e.repeat && game.surfaceDir === 'left') triggerJump();
+    }
     if (e.code === 'ArrowUp' || e.code === 'KeyW') {
-      keys.jumpHeld = true;
-      if (!e.repeat) triggerJump();
+      keys.up = true;
+      if (!e.repeat && game.surfaceDir === 'down') triggerJump();
+    }
+    if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+      keys.down = true;
+      if (!e.repeat && game.surfaceDir === 'up') triggerJump();
     }
 
     if (e.repeat) return;
 
-    if (e.code === 'Space') handleAction();
-    if (e.code === 'KeyM' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') toggleBoots();
+    if (e.code === 'Space') flipOpposite();
+    if (e.code === 'KeyQ') rotateSurface(-1);
+    if (e.code === 'KeyE') rotateSurface(1);
+    if (e.code === 'KeyM') toggleBoots();
     if (e.code === 'KeyP') togglePause();
     if (e.code === 'KeyR') resetGame();
   });
 
   window.addEventListener('keyup', (e) => {
-    if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
-    if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+      keys.left = false;
+      if (game.surfaceDir === 'right') cutJumpVelocity();
+    }
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+      keys.right = false;
+      if (game.surfaceDir === 'left') cutJumpVelocity();
+    }
     if (e.code === 'ArrowUp' || e.code === 'KeyW') {
-      keys.jumpHeld = false;
-      // Variable jump height: cut upward velocity if jump is released early
-      if (player.vy * game.gravityDir < 0) {
-        player.vy *= 0.5;
-      }
+      keys.up = false;
+      if (game.surfaceDir === 'down') cutJumpVelocity();
+    }
+    if (e.code === 'ArrowDown' || e.code === 'KeyS') {
+      keys.down = false;
+      if (game.surfaceDir === 'up') cutJumpVelocity();
     }
   });
 
@@ -217,30 +263,29 @@
     if (game.mode !== 'playing') return;
 
     game.elapsed += dt;
+    const { gx, gy } = getDir();
+    const horizontalGravity = gy === 0; // attached to left or right wall
 
-    // Horizontal movement with acceleration & friction
+    // Tangent movement axis (parallel to current surface)
     let moveDir = 0;
-    if (keys.left) moveDir -= 1;
-    if (keys.right) moveDir += 1;
-
-    if (moveDir !== 0) {
-      player.facing = moveDir;
-      player.vx = approach(player.vx, moveDir * CONFIG.moveSpeed, CONFIG.accel * dt);
-    } else {
-      player.vx = approach(player.vx, 0, CONFIG.friction * dt);
-    }
-
-    player.x += player.vx * dt;
-
-    // X-axis collision resolution
-    for (const s of solids) {
-      if (!rectsOverlap(player, s)) continue;
-      if (player.vx > 0) {
-        player.x = s.x - player.w;
-      } else if (player.vx < 0) {
-        player.x = s.x + s.w;
+    if (!horizontalGravity) {
+      if (keys.left) moveDir -= 1;
+      if (keys.right) moveDir += 1;
+      if (moveDir !== 0) {
+        player.facing = moveDir * (gy === 1 ? 1 : -1);
+        player.vx = approach(player.vx, moveDir * CONFIG.moveSpeed, CONFIG.accel * dt);
+      } else {
+        player.vx = approach(player.vx, 0, CONFIG.friction * dt);
       }
-      player.vx = 0;
+    } else {
+      if (keys.up) moveDir -= 1;
+      if (keys.down) moveDir += 1;
+      if (moveDir !== 0) {
+        player.facing = moveDir * (gx === 1 ? -1 : 1);
+        player.vy = approach(player.vy, moveDir * CONFIG.moveSpeed, CONFIG.accel * dt);
+      } else {
+        player.vy = approach(player.vy, 0, CONFIG.friction * dt);
+      }
     }
 
     // Update coyote & jump buffer timers
@@ -249,50 +294,78 @@
     } else {
       player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
     }
-
     if (player.jumpBufferTimer > 0) {
       player.jumpBufferTimer = Math.max(0, player.jumpBufferTimer - dt);
     }
 
-    // Execute buffered jump if grounded (or within coyote time)
+    // Execute buffered jump away from current surface
     if (player.jumpBufferTimer > 0 && player.coyoteTimer > 0) {
-      player.vy = -CONFIG.jumpSpeed * game.gravityDir;
+      if (!horizontalGravity) {
+        player.vy = -CONFIG.jumpSpeed * gy;
+      } else {
+        player.vx = -CONFIG.jumpSpeed * gx;
+      }
       player.grounded = false;
+      player.magnetized = false;
       player.coyoteTimer = 0;
       player.jumpBufferTimer = 0;
     }
 
-    // Vertical gravity movement
-    player.vy += CONFIG.gravity * game.gravityDir * dt;
-    if (player.vy > CONFIG.maxFallSpeed) player.vy = CONFIG.maxFallSpeed;
-    if (player.vy < -CONFIG.maxFallSpeed) player.vy = -CONFIG.maxFallSpeed;
+    // Apply gravity along active surface axis
+    if (!horizontalGravity) {
+      player.vy += CONFIG.gravity * gy * dt;
+      player.vy = Math.max(-CONFIG.maxFallSpeed, Math.min(CONFIG.maxFallSpeed, player.vy));
+    } else {
+      player.vx += CONFIG.gravity * gx * dt;
+      player.vx = Math.max(-CONFIG.maxFallSpeed, Math.min(CONFIG.maxFallSpeed, player.vx));
+    }
 
-    player.y += player.vy * dt;
     player.grounded = false;
     player.magnetized = false;
 
-    // Y-axis collision resolution & magnetic surface attachment
+    // Move & resolve X axis
+    player.x += player.vx * dt;
+    for (const s of solids) {
+      if (!rectsOverlap(player, s)) continue;
+      if (player.vx > 0) {
+        player.x = s.x - player.w;
+        if (gx === 1) {
+          player.grounded = true;
+          if (game.bootsOn && s.magnetic) player.magnetized = true;
+        }
+      } else if (player.vx < 0) {
+        player.x = s.x + s.w;
+        if (gx === -1) {
+          player.grounded = true;
+          if (game.bootsOn && s.magnetic) player.magnetized = true;
+        }
+      }
+      player.vx = 0;
+    }
+
+    // Move & resolve Y axis
+    player.y += player.vy * dt;
     for (const s of solids) {
       if (!rectsOverlap(player, s)) continue;
       if (player.vy > 0) {
         player.y = s.y - player.h;
-        player.vy = 0;
-        if (game.gravityDir === 1) {
+        if (gy === 1) {
           player.grounded = true;
           if (game.bootsOn && s.magnetic) player.magnetized = true;
         }
       } else if (player.vy < 0) {
         player.y = s.y + s.h;
-        player.vy = 0;
-        if (game.gravityDir === -1) {
+        if (gy === -1) {
           player.grounded = true;
           if (game.bootsOn && s.magnetic) player.magnetized = true;
         }
       }
+      player.vy = 0;
     }
 
     // Walk animation phase
-    if (player.grounded && Math.abs(player.vx) > 20) {
+    const speedAlongSurface = horizontalGravity ? Math.abs(player.vy) : Math.abs(player.vx);
+    if (player.grounded && speedAlongSurface > 20) {
       player.animTime += dt * 12;
     } else {
       player.animTime = 0;
@@ -307,18 +380,14 @@
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-    // Wall paneling grid
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.06)';
     ctx.lineWidth = 1;
-    const panelW = 96;
-    const panelH = 88;
-    for (let x = WALL_T; x < WIDTH - WALL_T; x += panelW) {
-      for (let y = CEIL_Y; y < FLOOR_Y; y += panelH) {
-        ctx.strokeRect(x + 2, y + 2, panelW - 4, panelH - 4);
+    for (let x = WALL_T; x < WIDTH - WALL_T; x += 96) {
+      for (let y = CEIL_Y; y < FLOOR_Y; y += 88) {
+        ctx.strokeRect(x + 2, y + 2, 92, 84);
       }
     }
 
-    // Structural cross-brace girder in center
     ctx.strokeStyle = 'rgba(30, 41, 59, 0.65)';
     ctx.lineWidth = 10;
     ctx.beginPath();
@@ -328,7 +397,6 @@
     ctx.lineTo(WALL_T, FLOOR_Y);
     ctx.stroke();
 
-    // Recessed vertical conduits / pipes
     for (const pipe of bgPipes) {
       ctx.fillStyle = '#182235';
       ctx.fillRect(pipe.x, CEIL_Y, pipe.w, FLOOR_Y - CEIL_Y);
@@ -340,7 +408,6 @@
       }
     }
 
-    // Overhead lab lights with soft cones
     for (const lx of bgLights) {
       const cone = ctx.createLinearGradient(lx, CEIL_Y, lx, FLOOR_Y - 80);
       cone.addColorStop(0, 'rgba(56, 189, 248, 0.14)');
@@ -360,14 +427,19 @@
       ctx.fillRect(lx - 22, CEIL_Y + 5, 44, 3);
     }
 
-    // Subtle horizontal polarity guide stripe
-    ctx.strokeStyle =
-      game.gravityDir === 1 ? 'rgba(56, 189, 248, 0.08)' : 'rgba(249, 115, 22, 0.08)';
+    // Center axis guide line matching current gravity orientation
+    const dir = getDir();
+    ctx.strokeStyle = dir.isAlt ? 'rgba(249, 115, 22, 0.08)' : 'rgba(56, 189, 248, 0.08)';
     ctx.setLineDash([12, 12]);
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(WALL_T, HEIGHT / 2);
-    ctx.lineTo(WIDTH - WALL_T, HEIGHT / 2);
+    if (dir.gy !== 0) {
+      ctx.moveTo(WALL_T, HEIGHT / 2);
+      ctx.lineTo(WIDTH - WALL_T, HEIGHT / 2);
+    } else {
+      ctx.moveTo(WIDTH / 2, CEIL_Y);
+      ctx.lineTo(WIDTH / 2, FLOOR_Y);
+    }
     ctx.stroke();
     ctx.setLineDash([]);
   }
@@ -425,6 +497,7 @@
       drawRivets(s.x, s.y, s.w, s.h);
     }
 
+    // Magnetic contact strips on floors, ceilings, platforms, AND metal walls
     if (s.magnetic) {
       if (s.type === 'floor' || s.type === 'platform') {
         ctx.fillStyle = '#38bdf8';
@@ -433,6 +506,20 @@
       if (s.type === 'ceiling' || s.type === 'platform') {
         ctx.fillStyle = '#f97316';
         ctx.fillRect(s.x, s.y + s.h - 4, s.w, 4);
+      }
+      if (s.type === 'wall') {
+        if (s.x === 0) {
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(s.x + s.w - 4, s.y, 4, s.h);
+        } else if (s.x + s.w === WIDTH) {
+          ctx.fillStyle = '#f97316';
+          ctx.fillRect(s.x, s.y, 4, s.h);
+        } else {
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(s.x, s.y, 3, s.h);
+          ctx.fillStyle = '#f97316';
+          ctx.fillRect(s.x + s.w - 3, s.y, 3, s.h);
+        }
       }
     }
   }
@@ -444,57 +531,61 @@
   }
 
   function drawPlayer() {
-    const isDown = game.gravityDir === 1;
-    const bootColor = isDown ? '#38bdf8' : '#f97316';
+    const dir = getDir();
+    const bootColor = dir.isAlt ? '#f97316' : '#38bdf8';
     const stride = player.grounded ? Math.sin(player.animTime) * 4 : 0;
 
+    let angle = 0;
+    if (game.surfaceDir === 'right') angle = -Math.PI / 2;
+    else if (game.surfaceDir === 'up') angle = Math.PI;
+    else if (game.surfaceDir === 'left') angle = Math.PI / 2;
+
     ctx.save();
-    // Flip character vertically around center when gravity is inverted
     ctx.translate(player.x + player.w / 2, player.y + player.h / 2);
-    ctx.scale(player.facing, game.gravityDir);
+    ctx.rotate(angle);
+    ctx.scale(player.facing, 1);
 
     const hw = player.w / 2;
     const hh = player.h / 2;
 
-    // Subtle boot glow when magnet boots are enabled
+    // Boot glow and magnetic snap pulse
     if (game.bootsOn) {
-      ctx.fillStyle = isDown ? 'rgba(56, 189, 248, 0.28)' : 'rgba(249, 115, 22, 0.28)';
-      ctx.fillRect(-hw - 3, hh - 9, player.w + 6, 13);
+      ctx.fillStyle = dir.isAlt ? 'rgba(249, 115, 22, 0.28)' : 'rgba(56, 189, 248, 0.28)';
+      ctx.fillRect(-hw - 2, hh - 8, player.w + 4, 11);
 
-      // Extra magnetic field pulse when locked onto a metal surface
       if (player.magnetized) {
-        ctx.strokeStyle = isDown ? 'rgba(56, 189, 248, 0.85)' : 'rgba(249, 115, 22, 0.85)';
+        ctx.strokeStyle = dir.isAlt ? 'rgba(249, 115, 22, 0.9)' : 'rgba(56, 189, 248, 0.9)';
         ctx.lineWidth = 1.5;
-        const pulse = Math.sin(game.elapsed * 14) * 2;
+        const pulse = Math.sin(game.elapsed * 14) * 1.5;
         ctx.beginPath();
-        ctx.moveTo(-hw + 2, hh + 2 + pulse * 0.4);
-        ctx.lineTo(hw - 2, hh + 2 + pulse * 0.4);
+        ctx.moveTo(-hw + 3, hh + 2 + pulse * 0.4);
+        ctx.lineTo(hw - 3, hh + 2 + pulse * 0.4);
         ctx.stroke();
       }
     }
 
     // Legs / boots
     ctx.fillStyle = '#1e293b';
-    ctx.fillRect(-hw + 4 + stride, hh - 16, 9, 10);
-    ctx.fillRect(hw - 13 - stride, hh - 16, 9, 10);
+    ctx.fillRect(-hw + 6 + stride, hh - 13, 8, 7);
+    ctx.fillRect(hw - 14 - stride, hh - 13, 8, 7);
 
     ctx.fillStyle = game.bootsOn ? bootColor : '#64748b';
-    ctx.fillRect(-hw + 2 + stride, hh - 8, 12, 8);
-    ctx.fillRect(hw - 14 - stride, hh - 8, 12, 8);
+    ctx.fillRect(-hw + 4 + stride, hh - 7, 11, 7);
+    ctx.fillRect(hw - 15 - stride, hh - 7, 11, 7);
 
     // Torso
     ctx.fillStyle = '#e6edf7';
-    ctx.fillRect(-hw + 5, -hh + 16, player.w - 10, 18);
+    ctx.fillRect(-hw + 7, -hh + 13, player.w - 14, 14);
 
     // Helmet
     ctx.fillStyle = '#f1f5f9';
-    ctx.fillRect(-hw + 4, -hh + 2, player.w - 8, 16);
+    ctx.fillRect(-hw + 6, -hh + 1, player.w - 12, 13);
 
-    // Visor facing right in local space
+    // Visor
     ctx.fillStyle = '#0b0f17';
-    ctx.fillRect(-1, -hh + 6, 11, 7);
+    ctx.fillRect(0, -hh + 4, 9, 6);
     ctx.fillStyle = bootColor;
-    ctx.fillRect(5, -hh + 7, 4, 5);
+    ctx.fillRect(4, -hh + 5, 4, 4);
 
     ctx.restore();
   }
