@@ -4,6 +4,7 @@
   const canvas = document.getElementById('game-canvas');
   const ctx = canvas.getContext('2d');
   const levelBadge = document.getElementById('level-badge');
+  const targetsBadge = document.getElementById('targets-badge');
   const statusBadge = document.getElementById('status-badge');
   const bootsBadge = document.getElementById('boots-badge');
   const polarityBadge = document.getElementById('polarity-badge');
@@ -108,6 +109,7 @@
         { x: 632, y: 206, w: 56, h: 14, side: 'floor' },
       ],
       goal: { x: WIDTH - WALL_T - 72, y: FLOOR_Y - 72, w: 46, h: 72 },
+      targets: [],
     },
     {
       name: 'LEVEL 2',
@@ -140,12 +142,17 @@
         { x: 660, y: FLOOR_Y - 14, w: 200, h: 14, side: 'floor' },
       ],
       goal: { x: WIDTH - WALL_T - 66, y: 185 - 72, w: 46, h: 72 },
+      targets: [
+        { x: 206, y: 74, w: 28, h: 28, label: 'A', collected: false },
+        { x: 444, y: 266, w: 28, h: 28, label: 'B', collected: false },
+      ],
     },
   ];
 
   let solids = LEVELS[0].solids;
   let hazards = LEVELS[0].hazards;
   let goal = LEVELS[0].goal;
+  let targets = LEVELS[0].targets.map((t) => ({ ...t }));
 
   function loadLevel(index) {
     game.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, index));
@@ -178,6 +185,7 @@
     game.usedCeiling = false;
 
     const lvl = LEVELS[game.levelIndex];
+    targets = lvl.targets.map((t) => ({ ...t, collected: false }));
     player.x = lvl.spawn.x;
     player.y = lvl.spawn.y;
     player.vx = 0;
@@ -200,6 +208,14 @@
   function updateHud() {
     const dir = getDir();
     levelBadge.textContent = `LEVEL ${game.levelIndex + 1}/${LEVELS.length}`;
+    if (targets.length > 0) {
+      const done = targets.filter((t) => t.collected).length;
+      targetsBadge.style.display = 'inline-block';
+      targetsBadge.textContent = `TARGETS: ${done}/${targets.length}`;
+      targetsBadge.className = `badge ${done === targets.length ? 'polarity-down' : 'polarity-up'}`;
+    } else {
+      targetsBadge.style.display = 'none';
+    }
     statusBadge.textContent = game.mode.toUpperCase();
     bootsBadge.textContent = game.bootsOn ? 'BOOTS: ON' : 'BOOTS: OFF';
     bootsBadge.className = `badge ${game.bootsOn ? (dir.isAlt ? 'polarity-up' : 'polarity-down') : ''}`;
@@ -588,8 +604,18 @@
       }
     }
 
-    // Check goal portal (Level 1 complete — requires navigating via ceiling)
-    if (game.usedCeiling && rectsOverlap(player, goal)) {
+    // Check dual targets
+    for (const t of targets) {
+      if (!t.collected && rectsOverlap(player, t)) {
+        t.collected = true;
+        spawnParticles(14, true);
+        updateHud();
+      }
+    }
+
+    // Check goal portal (requires ceiling verification & all targets collected)
+    const allTargetsCollected = targets.every((t) => t.collected);
+    if (game.usedCeiling && allTargetsCollected && rectsOverlap(player, goal)) {
       game.mode = 'won';
       spawnParticles(18, true);
       updateHud();
@@ -824,18 +850,59 @@
       }
     }
 
-    // Goal Exit Portal
+    // Dual Targets (energy cores)
+    for (const t of targets) {
+      if (t.collected) continue;
+      const bob = Math.sin(game.elapsed * 4 + (t.label === 'A' ? 0 : 1.8)) * 4;
+      const cx = t.x + t.w / 2;
+      const cy = t.y + t.h / 2 + bob;
+
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, t.w * 0.72, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - t.h / 2);
+      ctx.lineTo(cx + t.w / 2, cy);
+      ctx.lineTo(cx, cy + t.h / 2);
+      ctx.lineTo(cx - t.w / 2, cy);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#0b0f17';
+      ctx.font = '800 12px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(t.label, cx, cy + 4);
+    }
+
+    // Goal Exit Portal (locked until all targets are collected)
+    const allTargetsCollected = targets.every((t) => t.collected);
     const pulse = 0.65 + Math.sin(game.elapsed * 5) * 0.25;
-    ctx.fillStyle = `rgba(34, 197, 94, ${0.18 * pulse})`;
-    ctx.fillRect(goal.x - 8, goal.y - 6, goal.w + 16, goal.h + 12);
-    ctx.fillStyle = '#0f2e1f';
-    ctx.fillRect(goal.x, goal.y, goal.w, goal.h);
-    ctx.strokeStyle = `rgba(74, 222, 128, ${pulse})`;
-    ctx.lineWidth = 3;
-    ctx.strokeRect(goal.x, goal.y, goal.w, goal.h);
-    ctx.fillStyle = '#86efac';
-    ctx.font = '700 11px system-ui, -apple-system, sans-serif';
-    ctx.fillText('EXIT', goal.x + goal.w / 2, goal.y - 10);
+    if (allTargetsCollected) {
+      ctx.fillStyle = `rgba(34, 197, 94, ${0.18 * pulse})`;
+      ctx.fillRect(goal.x - 8, goal.y - 6, goal.w + 16, goal.h + 12);
+      ctx.fillStyle = '#0f2e1f';
+      ctx.fillRect(goal.x, goal.y, goal.w, goal.h);
+      ctx.strokeStyle = `rgba(74, 222, 128, ${pulse})`;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(goal.x, goal.y, goal.w, goal.h);
+      ctx.fillStyle = '#86efac';
+      ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+      ctx.fillText('EXIT', goal.x + goal.w / 2, goal.y - 10);
+    } else {
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.8)';
+      ctx.fillRect(goal.x, goal.y, goal.w, goal.h);
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(goal.x, goal.y, goal.w, goal.h);
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = '700 10px system-ui, -apple-system, sans-serif';
+      ctx.fillText('LOCKED', goal.x + goal.w / 2, goal.y - 10);
+    }
   }
 
   function drawParticles() {
