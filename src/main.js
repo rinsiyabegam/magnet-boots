@@ -89,6 +89,9 @@ const player = {
   magnetOn: true,
   attachedNormal: null,
   detectedSurface: null,
+  gravityDir: { x: 0, y: 1 },
+  renderAngle: 0,
+  targetAngle: 0,
   facing: 1,
   state: "idle",
   animTime: 0,
@@ -214,6 +217,26 @@ function checkAttachedSurface() {
     }
   }
   return false;
+}
+
+function updateGravityAndRotation(dt) {
+  if (player.attachedNormal && player.magnetOn) {
+    player.gravityDir = { x: -player.attachedNormal.x, y: -player.attachedNormal.y };
+    const n = player.attachedNormal;
+    if (n.y === -1) player.targetAngle = 0;
+    else if (n.y === 1) player.targetAngle = Math.PI;
+    else if (n.x === 1) player.targetAngle = Math.PI / 2;
+    else if (n.x === -1) player.targetAngle = -Math.PI / 2;
+  } else {
+    player.gravityDir = { x: 0, y: 1 };
+    player.targetAngle = 0;
+  }
+
+  // Shortest-angle smooth interpolation
+  let diff = player.targetAngle - player.renderAngle;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  player.renderAngle += diff * Math.min(1, dt * 16);
 }
 
 function updatePlayer(dt) {
@@ -356,6 +379,7 @@ function updatePlayer(dt) {
   }
 
   player.animTime += dt;
+  updateGravityAndRotation(dt);
   player.squashX += (1 - player.squashX) * Math.min(1, dt * 14);
   player.squashY += (1 - player.squashY) * Math.min(1, dt * 14);
   if (player.collisionFlash > 0) player.collisionFlash = Math.max(0, player.collisionFlash - dt);
@@ -438,18 +462,9 @@ function drawPlayer() {
   const cx = player.x + player.w / 2;
   const cy = player.y + player.h / 2;
 
-  let angle = 0;
-  if (player.attachedNormal) {
-    const n = player.attachedNormal;
-    if (n.y === -1) angle = 0;
-    else if (n.y === 1) angle = Math.PI;
-    else if (n.x === 1) angle = Math.PI / 2;
-    else if (n.x === -1) angle = -Math.PI / 2;
-  }
-
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.rotate(angle);
+  ctx.rotate(player.renderAngle);
   ctx.scale(player.facing * player.squashX, player.squashY);
 
   const idleBob = player.state === "idle" ? Math.sin(player.animTime * 4) * 1.2 : 0;
@@ -490,10 +505,10 @@ function drawParticles() {
 function drawHUD() {
   // Status card
   ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
-  ctx.fillRect(40, 40, 230, 46);
+  ctx.fillRect(40, 40, 230, 64);
   ctx.strokeStyle = player.magnetOn ? "#38bdf8" : "#64748b";
   ctx.lineWidth = 1.5;
-  ctx.strokeRect(40, 40, 230, 46);
+  ctx.strokeRect(40, 40, 230, 64);
 
   ctx.fillStyle = player.magnetOn ? "#38bdf8" : "#94a3b8";
   ctx.font = "bold 13px Segoe UI, sans-serif";
@@ -505,6 +520,13 @@ function drawHUD() {
   ctx.fillStyle = player.detectedSurface ? "#7dd3fc" : "#64748b";
   ctx.font = "12px Segoe UI, sans-serif";
   ctx.fillText(surfaceText, 52, 77);
+
+  let gravLabel = "DOWN ↓";
+  if (player.gravityDir.y === -1) gravLabel = "UP ↑";
+  else if (player.gravityDir.x === -1) gravLabel = "LEFT ←";
+  else if (player.gravityDir.x === 1) gravLabel = "RIGHT →";
+  ctx.fillStyle = "#e2e8f0";
+  ctx.fillText(`GRAVITY: ${gravLabel}`, 52, 95);
 
   // Controls hint
   ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
