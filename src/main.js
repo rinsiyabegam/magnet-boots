@@ -24,18 +24,25 @@ const structures = [
   { x: 264, y: WALL_THICKNESS, w: 460, h: 32, type: "metal" },
   { x: 740, y: 400, w: 192, h: 24, type: "metal" },
 
-  // Non-metal divider block in the middle floor (teaches magnet won't stick here)
-  { x: 420, y: 310, w: 160, h: 22, type: "nonmetal" }
+  // Non-metal divider block & static barrier in the middle (blocks direct floor path)
+  { x: 420, y: 310, w: 160, h: 22, type: "nonmetal" },
+  { x: 488, y: 332, w: 24, h: 160, type: "nonmetal" },
+
+  // Overhead barrier on ceiling bridge (requires dropping/re-attaching or timing)
+  { x: 520, y: WALL_THICKNESS + 32, w: 24, h: 64, type: "nonmetal" }
 ];
 
 // Static hazard obstacles (floor spikes below ceiling bridge)
 const obstacles = [
-  { x: 320, y: HEIGHT - WALL_THICKNESS - 20, w: 380, h: 20, kind: "spikes", dir: "up" }
+  { x: 320, y: HEIGHT - WALL_THICKNESS - 20, w: 160, h: 20, kind: "spikes", dir: "up" },
+  { x: 520, y: HEIGHT - WALL_THICKNESS - 20, w: 190, h: 20, kind: "spikes", dir: "up" }
 ];
 
-// Level 1 Exit Goal
+// Level 1 Exit Goal & completion tracking
 const goal = { x: 830, y: 344, w: 42, h: 56 };
 let levelComplete = false;
+let levelTime = 0;
+let attempts = 1;
 
 // Input state
 const keys = {};
@@ -108,7 +115,7 @@ const player = {
   collisionFlash: 0
 };
 
-function resetPlayer() {
+function resetPlayer(isRetry = true) {
   player.x = 70;
   player.y = 360;
   player.vx = 0;
@@ -117,6 +124,12 @@ function resetPlayer() {
   player.attachedNormal = null;
   player.coyoteTimer = 0;
   jumpBufferTimer = 0;
+  if (levelComplete) {
+    levelTime = 0;
+    attempts = 1;
+  } else if (isRetry) {
+    attempts += 1;
+  }
   levelComplete = false;
   spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 10, "#38bdf8");
 }
@@ -589,19 +602,22 @@ function drawGoal() {
 
 function drawCompleteBanner() {
   if (!levelComplete) return;
-  ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
-  ctx.fillRect(WIDTH / 2 - 170, HEIGHT / 2 - 55, 340, 110);
+  ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+  ctx.fillRect(WIDTH / 2 - 180, HEIGHT / 2 - 68, 360, 136);
   ctx.strokeStyle = "#4ade80";
   ctx.lineWidth = 2;
-  ctx.strokeRect(WIDTH / 2 - 170, HEIGHT / 2 - 55, 340, 110);
+  ctx.strokeRect(WIDTH / 2 - 180, HEIGHT / 2 - 68, 360, 136);
 
   ctx.fillStyle = "#4ade80";
   ctx.font = "bold 24px Segoe UI, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText("LEVEL 1 COMPLETE!", WIDTH / 2, HEIGHT / 2 - 8);
-  ctx.fillStyle = "#e2e8f0";
+  ctx.fillText("LEVEL 1 COMPLETE!", WIDTH / 2, HEIGHT / 2 - 22);
+  ctx.fillStyle = "#cbd5e1";
   ctx.font = "14px Segoe UI, sans-serif";
-  ctx.fillText("Press R to Replay", WIDTH / 2, HEIGHT / 2 + 26);
+  ctx.fillText(`Time: ${levelTime.toFixed(1)}s   |   Attempts: ${attempts}`, WIDTH / 2, HEIGHT / 2 + 12);
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "13px Segoe UI, sans-serif";
+  ctx.fillText("Press R to Replay", WIDTH / 2, HEIGHT / 2 + 44);
   ctx.textAlign = "left";
 }
 
@@ -656,7 +672,10 @@ function loop(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
 
-  updatePlayer(dt);
+  if (!levelComplete) {
+    levelTime += dt;
+    updatePlayer(dt);
+  }
   updateParticles(dt);
 
   drawBackground();
