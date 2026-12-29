@@ -4,7 +4,9 @@ const ctx = canvas.getContext("2d");
 const WIDTH = canvas.width;
 const HEIGHT = canvas.height;
 const WALL_THICKNESS = 28;
-const MAGNET_DETECT_RANGE = 16;
+const MAGNET_DETECT_RANGE = 20;
+
+const SPAWN = { x: 80, y: HEIGHT - WALL_THICKNESS - 34 };
 
 // Surface types: "metal" (ferromagnetic) | "nonmetal" (insulated)
 const structures = [
@@ -29,10 +31,18 @@ const structures = [
 
 // Input state
 const keys = {};
+let jumpBufferTimer = 0;
+
 window.addEventListener("keydown", (e) => {
   if (!keys[e.code]) {
     if (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyZ" || e.code === "KeyJ") {
       toggleMagnet();
+    } else if (e.code === "KeyE") {
+      snapToDetectedSurface();
+    } else if (e.code === "KeyR") {
+      resetPlayer();
+    } else if (e.code === "Space") {
+      jumpBufferTimer = 0.14;
     }
   }
   keys[e.code] = true;
@@ -63,19 +73,22 @@ function spawnParticles(x, y, count, color) {
 
 // Player character
 const player = {
-  x: 80,
-  y: HEIGHT - WALL_THICKNESS - 44,
+  x: SPAWN.x,
+  y: SPAWN.y,
   w: 32,
   h: 32,
   vx: 0,
   vy: 0,
-  speed: 260,
-  jumpForce: 490,
+  speed: 270,
+  accel: 1800,
+  friction: 1600,
+  jumpForce: 500,
   gravity: 1350,
   grounded: false,
+  coyoteTimer: 0,
   magnetOn: true,
   attachedNormal: null,
-  detectedSurface: null, // { structure, normal, kind, dist }
+  detectedSurface: null,
   facing: 1,
   state: "idle",
   animTime: 0,
@@ -83,6 +96,18 @@ const player = {
   squashY: 1,
   collisionFlash: 0
 };
+
+function resetPlayer() {
+  player.x = SPAWN.x;
+  player.y = SPAWN.y;
+  player.vx = 0;
+  player.vy = 0;
+  player.grounded = false;
+  player.attachedNormal = null;
+  player.coyoteTimer = 0;
+  jumpBufferTimer = 0;
+  spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 10, "#38bdf8");
+}
 
 function toggleMagnet() {
   player.magnetOn = !player.magnetOn;
@@ -95,6 +120,26 @@ function toggleMagnet() {
   }
 }
 
+function snapToDetectedSurface() {
+  if (!player.magnetOn) player.magnetOn = true;
+  const det = detectMagneticSurface();
+  if (!det) return;
+
+  const s = det.structure;
+  const n = det.normal;
+  if (n.y === -1) player.y = s.y - player.h;
+  else if (n.y === 1) player.y = s.y + s.h;
+  else if (n.x === -1) player.x = s.x - player.w;
+  else if (n.x === 1) player.x = s.x + s.w;
+
+  player.attachedNormal = { x: n.x, y: n.y };
+  player.vx = 0;
+  player.vy = 0;
+  player.squashX = 1.15;
+  player.squashY = 0.85;
+  spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 8, "#7dd3fc");
+}
+
 function aabb(a, b) {
   return (
     a.x < b.x + b.w &&
@@ -104,12 +149,12 @@ function aabb(a, b) {
   );
 }
 
-/**
- * Magnetic Surface Detection System:
- * Scans all metal structures within MAGNET_DETECT_RANGE of the player,
- * classifies the surface (Floor, Ceiling, Left Wall, Right Wall),
- * and returns the closest valid magnetic surface.
- */
+function approach(value, target, maxDelta) {
+  if (value < target) return Math.min(target, value + maxDelta);
+  if (value > target) return Math.max(target, value - maxDelta);
+  return target;
+}
+
 function detectMagneticSurface() {
   if (!player.magnetOn) return null;
 
@@ -122,7 +167,6 @@ function detectMagneticSurface() {
     const overlapX = player.x + player.w > s.x && player.x < s.x + s.w;
     const overlapY = player.y + player.h > s.y && player.y < s.y + s.h;
 
-    // Floor (player above surface)
     if (overlapX && player.y + player.h <= s.y) {
       const dist = s.y - (player.y + player.h);
       if (dist <= MAGNET_DETECT_RANGE && dist < bestDist) {
@@ -130,7 +174,6 @@ function detectMagneticSurface() {
         best = { structure: s, normal: { x: 0, y: -1 }, kind: "Floor", dist };
       }
     }
-    // Ceiling (player below surface)
     if (overlapX && player.y >= s.y + s.h) {
       const dist = player.y - (s.y + s.h);
       if (dist <= MAGNET_DETECT_RANGE && dist < bestDist) {
@@ -138,7 +181,6 @@ function detectMagneticSurface() {
         best = { structure: s, normal: { x: 0, y: 1 }, kind: "Ceiling", dist };
       }
     }
-    // Right Wall (player to the left of surface)
     if (overlapY && player.x + player.w <= s.x) {
       const dist = s.x - (player.x + player.w);
       if (dist <= MAGNET_DETECT_RANGE && dist < bestDist) {
@@ -146,7 +188,6 @@ function detectMagneticSurface() {
         best = { structure: s, normal: { x: -1, y: 0 }, kind: "Right Wall", dist };
       }
     }
-    // Left Wall (player to the right of surface)
     if (overlapY && player.x >= s.x + s.w) {
       const dist = player.x - (s.x + s.w);
       if (dist <= MAGNET_DETECT_RANGE && dist < bestDist) {
@@ -176,22 +217,26 @@ function checkAttachedSurface() {
 }
 
 function updatePlayer(dt) {
+  if (jumpBufferTimer > 0) jumpBufferTimer = Math.max(0, jumpBufferTimer - dt);
   player.detectedSurface = detectMagneticSurface();
   const n = player.attachedNormal;
 
   if (n && player.magnetOn) {
+    player.coyoteTimer = 0.12;
     const isHorizontalSurface = n.y !== 0;
     let moveDir = 0;
 
     if (isHorizontalSurface) {
       if (keys["KeyA"] || keys["ArrowLeft"]) moveDir -= 1;
       if (keys["KeyD"] || keys["ArrowRight"]) moveDir += 1;
-      player.vx = moveDir * player.speed;
+      const targetVx = moveDir * player.speed;
+      player.vx = approach(player.vx, targetVx, (moveDir !== 0 ? player.accel : player.friction) * dt);
       player.vy = -n.y * 40;
     } else {
       if (keys["KeyW"] || keys["ArrowUp"]) moveDir -= 1;
       if (keys["KeyS"] || keys["ArrowDown"]) moveDir += 1;
-      player.vy = moveDir * player.speed;
+      const targetVy = moveDir * player.speed;
+      player.vy = approach(player.vy, targetVy, (moveDir !== 0 ? player.accel : player.friction) * dt);
       player.vx = -n.x * 40;
     }
 
@@ -202,31 +247,40 @@ function updatePlayer(dt) {
       player.state = "idle";
     }
 
-    if (keys["Space"]) {
-      player.vx = n.x * player.jumpForce + (isHorizontalSurface ? moveDir * 120 : 0);
-      player.vy = n.y * player.jumpForce + (!isHorizontalSurface ? moveDir * 120 : 0);
+    // Surface-normal jump (buffered)
+    if (jumpBufferTimer > 0) {
+      jumpBufferTimer = 0;
+      player.vx = n.x * player.jumpForce + (isHorizontalSurface ? moveDir * 140 : 0);
+      player.vy = n.y * player.jumpForce + (!isHorizontalSurface ? moveDir * 140 : 0);
       player.attachedNormal = null;
       player.grounded = false;
+      player.coyoteTimer = 0;
       player.squashX = 0.82;
       player.squashY = 1.22;
       spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 6, "#38bdf8");
     }
   } else {
+    if (player.grounded) {
+      player.coyoteTimer = 0.12;
+    } else if (player.coyoteTimer > 0) {
+      player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
+    }
+
     let moveDir = 0;
     if (keys["KeyA"] || keys["ArrowLeft"]) moveDir -= 1;
     if (keys["KeyD"] || keys["ArrowRight"]) moveDir += 1;
 
     if (moveDir !== 0) {
       player.facing = moveDir;
-      player.vx = moveDir * player.speed;
-    } else {
-      player.vx *= Math.pow(0.001, dt);
-      if (Math.abs(player.vx) < 5) player.vx = 0;
     }
+    const targetVx = moveDir * player.speed;
+    player.vx = approach(player.vx, targetVx, (moveDir !== 0 ? player.accel * 0.85 : player.friction * 0.7) * dt);
 
-    if ((keys["Space"] || keys["KeyW"] || keys["ArrowUp"]) && player.grounded) {
+    if (jumpBufferTimer > 0 && player.coyoteTimer > 0) {
+      jumpBufferTimer = 0;
       player.vy = -player.jumpForce;
       player.grounded = false;
+      player.coyoteTimer = 0;
       player.squashX = 0.82;
       player.squashY = 1.22;
       spawnParticles(player.x + player.w / 2, player.y + player.h, 5, "#38bdf8");
@@ -236,19 +290,19 @@ function updatePlayer(dt) {
     if (player.vy > 900) player.vy = 900;
   }
 
-  // Move X & resolve collisions
+  // Move X & resolve collisions (with smooth corner transition to metal walls)
   player.x += player.vx * dt;
   for (const s of structures) {
     if (aabb(player, s)) {
       if (player.vx > 0) {
         player.x = s.x - player.w;
-        if (player.magnetOn && s.type === "metal" && !player.attachedNormal) {
+        if (player.magnetOn && s.type === "metal") {
           player.attachedNormal = { x: -1, y: 0 };
           spawnParticles(player.x + player.w, player.y + player.h / 2, 5, "#38bdf8");
         }
       } else if (player.vx < 0) {
         player.x = s.x + s.w;
-        if (player.magnetOn && s.type === "metal" && !player.attachedNormal) {
+        if (player.magnetOn && s.type === "metal") {
           player.attachedNormal = { x: 1, y: 0 };
           spawnParticles(player.x, player.y + player.h / 2, 5, "#38bdf8");
         }
@@ -257,7 +311,7 @@ function updatePlayer(dt) {
     }
   }
 
-  // Move Y & resolve collisions
+  // Move Y & resolve collisions (with smooth corner transition to metal floors/ceilings)
   const wasGrounded = player.grounded;
   player.grounded = false;
   player.y += player.vy * dt;
@@ -266,7 +320,7 @@ function updatePlayer(dt) {
     if (aabb(player, s)) {
       if (player.vy > 0) {
         player.y = s.y - player.h;
-        if (player.magnetOn && s.type === "metal" && !player.attachedNormal) {
+        if (player.magnetOn && s.type === "metal") {
           player.attachedNormal = { x: 0, y: -1 };
         }
         if (!wasGrounded && player.vy > 180) {
@@ -278,7 +332,7 @@ function updatePlayer(dt) {
         player.grounded = true;
       } else if (player.vy < 0) {
         player.y = s.y + s.h;
-        if (player.magnetOn && s.type === "metal" && !player.attachedNormal) {
+        if (player.magnetOn && s.type === "metal") {
           player.attachedNormal = { x: 0, y: 1 };
           spawnParticles(player.x + player.w / 2, player.y, 6, "#38bdf8");
         }
@@ -434,6 +488,7 @@ function drawParticles() {
 }
 
 function drawHUD() {
+  // Status card
   ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
   ctx.fillRect(40, 40, 230, 46);
   ctx.strokeStyle = player.magnetOn ? "#38bdf8" : "#64748b";
@@ -450,6 +505,16 @@ function drawHUD() {
   ctx.fillStyle = player.detectedSurface ? "#7dd3fc" : "#64748b";
   ctx.font = "12px Segoe UI, sans-serif";
   ctx.fillText(surfaceText, 52, 77);
+
+  // Controls hint
+  ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+  ctx.fillRect(WIDTH - 340, 40, 300, 28);
+  ctx.strokeStyle = "#334155";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(WIDTH - 340, 40, 300, 28);
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "11px Segoe UI, sans-serif";
+  ctx.fillText("A/D Move  W/S Climb  Space Jump  Shift Toggle  E Snap  R Reset", WIDTH - 330, 58);
 }
 
 let lastTime = performance.now();
