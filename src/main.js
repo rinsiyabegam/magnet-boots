@@ -8,50 +8,120 @@ const MAGNET_DETECT_RANGE = 20;
 
 const SPAWN = { x: 70, y: 360 };
 
-// Level 1: Two-step tutorial layout (Metal Floor -> Wall -> Ceiling -> Exit)
-const structures = [
-  // Outer Game Boundaries (Metal)
-  { x: 0, y: 0, w: WIDTH, h: WALL_THICKNESS, type: "metal", label: "Ceiling" },
-  { x: 0, y: HEIGHT - WALL_THICKNESS, w: WIDTH, h: WALL_THICKNESS, type: "metal", label: "Floor" },
-  { x: 0, y: WALL_THICKNESS, w: WALL_THICKNESS, h: HEIGHT - WALL_THICKNESS * 2, type: "metal", label: "Left Wall" },
-  { x: WIDTH - WALL_THICKNESS, y: WALL_THICKNESS, w: WALL_THICKNESS, h: HEIGHT - WALL_THICKNESS * 2, type: "metal", label: "Right Wall" },
+const levels = [
+  {
+    name: "Level 1: Tutorial Chamber",
+    spawn: { x: 70, y: 360 },
+    goal: { x: 830, y: 344, w: 42, h: 56 },
+    structures: [
+      { x: 0, y: 0, w: WIDTH, h: WALL_THICKNESS, type: "metal" },
+      { x: 0, y: HEIGHT - WALL_THICKNESS, w: WIDTH, h: WALL_THICKNESS, type: "metal" },
+      { x: 0, y: WALL_THICKNESS, w: WALL_THICKNESS, h: HEIGHT - WALL_THICKNESS * 2, type: "metal" },
+      { x: WIDTH - WALL_THICKNESS, y: WALL_THICKNESS, w: WALL_THICKNESS, h: HEIGHT - WALL_THICKNESS * 2, type: "metal" },
+      { x: 28, y: 400, w: 260, h: 24, type: "metal" },
+      { x: 264, y: 180, w: 24, h: 220, type: "metal" },
+      { x: 264, y: WALL_THICKNESS, w: 460, h: 32, type: "metal" },
+      { x: 740, y: 400, w: 192, h: 24, type: "metal" },
+      { x: 420, y: 310, w: 160, h: 22, type: "nonmetal" },
+      { x: 488, y: 332, w: 24, h: 160, type: "nonmetal" },
+      { x: 520, y: WALL_THICKNESS + 32, w: 24, h: 64, type: "nonmetal" }
+    ],
+    obstacles: [
+      { x: 320, y: HEIGHT - WALL_THICKNESS - 20, w: 160, h: 20, kind: "spikes", dir: "up" },
+      { x: 520, y: HEIGHT - WALL_THICKNESS - 20, w: 190, h: 20, kind: "spikes", dir: "up" }
+    ],
+    orbs: [
+      { x: 242, y: 260, r: 9 },
+      { x: 410, y: 78, r: 9 },
+      { x: 640, y: 78, r: 9 }
+    ],
+    guides: [
+      { text: "STEP 1: Walk on metal floor", x: 54, y: 452 },
+      { text: "Climb wall with W/S →", x: 96, y: 260 },
+      { text: "STEP 2: Cross the metal ceiling upside-down →", x: 340, y: 86 }
+    ]
+  },
+  {
+    name: "Level 2: Dual-Path Reactor",
+    spawn: { x: 60, y: 450 },
+    goal: { x: 860, y: 124, w: 42, h: 56 },
+    structures: [
+      // Outer boundaries
+      { x: 0, y: 0, w: WIDTH, h: WALL_THICKNESS, type: "metal" },
+      { x: 0, y: HEIGHT - WALL_THICKNESS, w: WIDTH, h: WALL_THICKNESS, type: "metal" },
+      { x: 0, y: WALL_THICKNESS, w: WALL_THICKNESS, h: HEIGHT - WALL_THICKNESS * 2, type: "metal" },
+      { x: WIDTH - WALL_THICKNESS, y: WALL_THICKNESS, w: WALL_THICKNESS, h: HEIGHT - WALL_THICKNESS * 2, type: "metal" },
 
-  // Step 1: Wide metal starter platform & climbable metal wall
-  { x: 28, y: 400, w: 260, h: 24, type: "metal" },
-  { x: 264, y: 180, w: 24, h: 220, type: "metal" },
+      // Left metal tower (Upper & Lower split)
+      { x: 150, y: 220, w: 26, h: 292, type: "metal" },
+      { x: 28, y: 220, w: 148, h: 22, type: "metal" },
 
-  // Step 2: Ceiling bridge (metal) & exit landing platform (metal)
-  { x: 264, y: WALL_THICKNESS, w: 460, h: 32, type: "metal" },
-  { x: 740, y: 400, w: 192, h: 24, type: "metal" },
+      // Upper Path: hanging metal ceiling islands
+      { x: 250, y: 110, w: 160, h: 24, type: "metal" },
+      { x: 480, y: 140, w: 150, h: 24, type: "metal" },
 
-  // Non-metal divider block & static barrier in the middle (blocks direct floor path)
-  { x: 420, y: 310, w: 160, h: 22, type: "nonmetal" },
-  { x: 488, y: 332, w: 24, h: 160, type: "nonmetal" },
+      // Central non-metal divider pillar
+      { x: 430, y: 240, w: 26, h: 170, type: "nonmetal" },
 
-  // Overhead barrier on ceiling bridge (requires dropping/re-attaching or timing)
-  { x: 520, y: WALL_THICKNESS + 32, w: 24, h: 64, type: "nonmetal" }
+      // Lower Path: alternating metal stepping walls & platforms
+      { x: 240, y: 390, w: 140, h: 22, type: "metal" },
+      { x: 520, y: 350, w: 26, h: 162, type: "metal" },
+      { x: 620, y: 290, w: 130, h: 22, type: "metal" },
+
+      // Right Exit Platform (metal)
+      { x: 780, y: 180, w: 152, h: 24, type: "metal" }
+    ],
+    obstacles: [
+      { x: 190, y: HEIGHT - WALL_THICKNESS - 20, w: 310, h: 20, kind: "spikes", dir: "up" },
+      { x: 560, y: HEIGHT - WALL_THICKNESS - 20, w: 340, h: 20, kind: "spikes", dir: "up" },
+      { x: 290, y: 134, w: 80, h: 16, kind: "spikes", dir: "down" }
+    ],
+    orbs: [
+      { x: 330, y: 86, r: 9 },  // Upper path
+      { x: 555, y: 116, r: 9 }, // Upper path 2
+      { x: 310, y: 365, r: 9 }  // Lower path reward
+    ],
+    guides: [
+      { text: "UPPER PATH: Ceiling Islands →", x: 195, y: 66 },
+      { text: "LOWER PATH: Metal Wall Hops →", x: 210, y: 446 }
+    ]
+  }
 ];
 
-// Static hazard obstacles (floor spikes below ceiling bridge)
-const obstacles = [
-  { x: 320, y: HEIGHT - WALL_THICKNESS - 20, w: 160, h: 20, kind: "spikes", dir: "up" },
-  { x: 520, y: HEIGHT - WALL_THICKNESS - 20, w: 190, h: 20, kind: "spikes", dir: "up" }
-];
-
-// Level 1 Exit Goal & completion tracking
-const goal = { x: 830, y: 344, w: 42, h: 56 };
+let currentLevelIndex = 0;
+let structures = levels[0].structures;
+let obstacles = levels[0].obstacles;
+let goal = levels[0].goal;
+let levelGuides = levels[0].guides;
 let levelComplete = false;
 let levelTime = 0;
 let attempts = 1;
 let score = 0;
+let orbs = levels[0].orbs.map((o) => ({ ...o, collected: false }));
 
-// Collectible magnetic orbs along the Level 1 route
-const initialOrbs = [
-  { x: 242, y: 260, r: 9 }, // Wall climb
-  { x: 410, y: 78, r: 9 },  // Ceiling bridge
-  { x: 640, y: 78, r: 9 }   // Past ceiling barrier
-];
-let orbs = initialOrbs.map((o) => ({ ...o, collected: false }));
+function loadLevel(index) {
+  currentLevelIndex = index;
+  const lvl = levels[index];
+  structures = lvl.structures;
+  obstacles = lvl.obstacles;
+  goal = lvl.goal;
+  levelGuides = lvl.guides;
+  SPAWN.x = lvl.spawn.x;
+  SPAWN.y = lvl.spawn.y;
+  levelTime = 0;
+  attempts = 1;
+  score = 0;
+  orbs = lvl.orbs.map((o) => ({ ...o, collected: false }));
+  levelComplete = false;
+  player.x = SPAWN.x;
+  player.y = SPAWN.y;
+  player.vx = 0;
+  player.vy = 0;
+  player.grounded = false;
+  player.attachedNormal = null;
+  player.coyoteTimer = 0;
+  jumpBufferTimer = 0;
+}
 
 // Input state
 const keys = {};
@@ -65,6 +135,12 @@ window.addEventListener("keydown", (e) => {
       snapToDetectedSurface();
     } else if (e.code === "KeyR") {
       resetPlayer();
+    } else if (e.code === "Digit1") {
+      loadLevel(0);
+    } else if (e.code === "Digit2") {
+      loadLevel(1);
+    } else if (e.code === "Enter" && levelComplete && currentLevelIndex < levels.length - 1) {
+      loadLevel(currentLevelIndex + 1);
     } else if (e.code === "Space") {
       jumpBufferTimer = 0.14;
     }
@@ -125,8 +201,8 @@ const player = {
 };
 
 function resetPlayer(isRetry = true) {
-  player.x = 70;
-  player.y = 360;
+  player.x = SPAWN.x;
+  player.y = SPAWN.y;
   player.vx = 0;
   player.vy = 0;
   player.grounded = false;
@@ -140,7 +216,7 @@ function resetPlayer(isRetry = true) {
     attempts += 1;
   }
   score = 0;
-  orbs = initialOrbs.map((o) => ({ ...o, collected: false }));
+  orbs = levels[currentLevelIndex].orbs.map((o) => ({ ...o, collected: false }));
   levelComplete = false;
   spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 10, "#38bdf8");
 }
@@ -623,9 +699,9 @@ function drawOrbs() {
 function drawLevelGuides() {
   ctx.fillStyle = "rgba(125, 211, 252, 0.9)";
   ctx.font = "bold 12px Segoe UI, sans-serif";
-  ctx.fillText("STEP 1: Walk on metal floor", 54, 452);
-  ctx.fillText("Climb wall with W/S →", 96, 260);
-  ctx.fillText("STEP 2: Cross the metal ceiling upside-down →", 340, 86);
+  for (const g of levelGuides) {
+    ctx.fillText(g.text, g.x, g.y);
+  }
   ctx.fillText("EXIT", goal.x + 6, goal.y - 10);
 }
 
@@ -653,7 +729,7 @@ function drawCompleteBanner() {
   ctx.fillStyle = "#4ade80";
   ctx.font = "bold 24px Segoe UI, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText("LEVEL 1 COMPLETE!", WIDTH / 2, HEIGHT / 2 - 38);
+  ctx.fillText(`LEVEL ${currentLevelIndex + 1} COMPLETE!`, WIDTH / 2, HEIGHT / 2 - 38);
 
   ctx.fillStyle = "#facc15";
   ctx.font = "bold 26px Segoe UI, sans-serif";
@@ -663,7 +739,8 @@ function drawCompleteBanner() {
   ctx.font = "13px Segoe UI, sans-serif";
   ctx.fillText(`Score: ${score}  |  Orbs: ${collectedCount}/3  |  Time: ${levelTime.toFixed(1)}s`, WIDTH / 2, HEIGHT / 2 + 28);
   ctx.fillStyle = "#94a3b8";
-  ctx.fillText("Press R to Replay", WIDTH / 2, HEIGHT / 2 + 56);
+  const nextHint = currentLevelIndex < levels.length - 1 ? "Press ENTER for Level 2  |  R to Replay" : "Press R to Replay  |  1/2 Switch Level";
+  ctx.fillText(nextHint, WIDTH / 2, HEIGHT / 2 + 56);
   ctx.textAlign = "left";
 }
 
