@@ -29,6 +29,13 @@ const structures = [
   { x: 360, y: WALL_THICKNESS, w: 240, h: 36, type: "metal" }
 ];
 
+// Static hazard obstacles (spikes / barriers)
+const obstacles = [
+  { x: 310, y: HEIGHT - WALL_THICKNESS - 20, w: 60, h: 20, kind: "spikes", dir: "up" },
+  { x: 640, y: HEIGHT - WALL_THICKNESS - 20, w: 80, h: 20, kind: "spikes", dir: "up" },
+  { x: 430, y: WALL_THICKNESS + 36, w: 100, h: 16, kind: "spikes", dir: "down" }
+];
+
 // Input state
 const keys = {};
 let jumpBufferTimer = 0;
@@ -368,6 +375,9 @@ function updatePlayer(dt) {
     player.attachedNormal = null;
   }
 
+  clampToBoundaries();
+  checkObstacleCollisions();
+
   if (!player.attachedNormal) {
     if (!player.grounded) {
       player.state = player.vy < 0 ? "jump" : "fall";
@@ -493,6 +503,66 @@ function drawPlayer() {
   ctx.restore();
 }
 
+function drawObstacle(o) {
+  ctx.fillStyle = "#ef4444";
+  const toothW = 20;
+  const count = Math.max(1, Math.floor(o.w / toothW));
+  const step = o.w / count;
+
+  ctx.beginPath();
+  for (let i = 0; i < count; i++) {
+    const sx = o.x + i * step;
+    if (o.dir === "up") {
+      ctx.moveTo(sx, o.y + o.h);
+      ctx.lineTo(sx + step / 2, o.y);
+      ctx.lineTo(sx + step, o.y + o.h);
+    } else {
+      ctx.moveTo(sx, o.y);
+      ctx.lineTo(sx + step / 2, o.y + o.h);
+      ctx.lineTo(sx + step, o.y);
+    }
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = "#fca5a5";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+}
+
+function clampToBoundaries() {
+  const minX = WALL_THICKNESS;
+  const maxX = WIDTH - WALL_THICKNESS - player.w;
+  const minY = WALL_THICKNESS;
+  const maxY = HEIGHT - WALL_THICKNESS - player.h;
+
+  if (player.x < minX) {
+    player.x = minX;
+    player.vx = 0;
+  } else if (player.x > maxX) {
+    player.x = maxX;
+    player.vx = 0;
+  }
+  if (player.y < minY) {
+    player.y = minY;
+    player.vy = 0;
+  } else if (player.y > maxY) {
+    player.y = maxY;
+    player.vy = 0;
+  }
+}
+
+function checkObstacleCollisions() {
+  for (const o of obstacles) {
+    if (aabb(player, o)) {
+      spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 14, "#ef4444");
+      player.collisionFlash = 0.25;
+      resetPlayer();
+      return;
+    }
+  }
+}
+
 function drawParticles() {
   for (const p of particles) {
     ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
@@ -550,6 +620,9 @@ function loop(now) {
   drawBackground();
   for (const s of structures) {
     drawStructure(s);
+  }
+  for (const o of obstacles) {
+    drawObstacle(o);
   }
   drawPlayer();
   drawParticles();
