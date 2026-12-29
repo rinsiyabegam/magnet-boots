@@ -4,7 +4,7 @@ const ctx = canvas.getContext("2d");
 const WIDTH = canvas.width;
 const HEIGHT = canvas.height;
 const WALL_THICKNESS = 28;
-const MAGNET_DETECT_RANGE = 20;
+const MAGNET_DETECT_RANGE = 22;
 
 const SPAWN = { x: 70, y: 360 };
 
@@ -41,7 +41,7 @@ const levels = [
       { text: "STEP 2: Cross the metal ceiling upside-down →", x: 340, y: 86 }
     ],
     hazards: [
-      { x: 610, y: 120, w: 22, h: 22, axis: "y", min: 90, max: 250, speed: 95, dir: 1 }
+      { x: 610, y: 120, w: 22, h: 22, axis: "y", min: 90, max: 250, speed: 85, dir: 1 }
     ]
   },
   {
@@ -93,8 +93,56 @@ const levels = [
       { x: 670, y: 262, w: 28, h: 28, label: "B" }  // Lower path target
     ],
     hazards: [
-      { x: 430, y: 88, w: 22, h: 22, axis: "x", min: 390, max: 540, speed: 120, dir: 1 },
-      { x: 580, y: 310, w: 22, h: 22, axis: "y", min: 210, max: 390, speed: 135, dir: -1 }
+      { x: 430, y: 88, w: 22, h: 22, axis: "x", min: 390, max: 540, speed: 115, dir: 1 },
+      { x: 580, y: 310, w: 22, h: 22, axis: "y", min: 210, max: 390, speed: 125, dir: -1 }
+    ]
+  },
+  {
+    name: "Level 3: Gravity Gauntlet",
+    spawn: { x: 56, y: 452 },
+    goal: { x: 866, y: 428, w: 42, h: 56 },
+    structures: [
+      // Outer boundaries
+      { x: 0, y: 0, w: WIDTH, h: WALL_THICKNESS, type: "metal" },
+      { x: 0, y: HEIGHT - WALL_THICKNESS, w: WIDTH, h: WALL_THICKNESS, type: "metal" },
+      { x: 0, y: WALL_THICKNESS, w: WALL_THICKNESS, h: HEIGHT - WALL_THICKNESS * 2, type: "metal" },
+      { x: WIDTH - WALL_THICKNESS, y: WALL_THICKNESS, w: WALL_THICKNESS, h: HEIGHT - WALL_THICKNESS * 2, type: "metal" },
+
+      // Opening metal wall chute
+      { x: 130, y: 150, w: 24, h: 362, type: "metal" },
+      // Overhead ceiling rail
+      { x: 130, y: WALL_THICKNESS, w: 500, h: 26, type: "metal" },
+      // Mid non-metal hanging divider
+      { x: 350, y: WALL_THICKNESS + 26, w: 24, h: 120, type: "nonmetal" },
+      // Alternating vertical metal pillars (wall-to-wall jumps)
+      { x: 290, y: 240, w: 24, h: 180, type: "metal" },
+      { x: 470, y: 170, w: 24, h: 200, type: "metal" },
+      { x: 650, y: 120, w: 24, h: 240, type: "metal" },
+      // High ceiling island near exit
+      { x: 740, y: 110, w: 192, h: 24, type: "metal" },
+      // Exit floor pad
+      { x: 800, y: 484, w: 132, h: 28, type: "metal" }
+    ],
+    obstacles: [
+      { x: 170, y: HEIGHT - WALL_THICKNESS - 20, w: 620, h: 20, kind: "spikes", dir: "up" },
+      { x: 410, y: WALL_THICKNESS + 26, w: 100, h: 16, kind: "spikes", dir: "down" }
+    ],
+    orbs: [
+      { x: 220, y: 84, r: 9 },
+      { x: 560, y: 220, r: 9 },
+      { x: 830, y: 154, r: 9 }
+    ],
+    guides: [
+      { text: "GAUNTLET: Wall → Ceiling → Pillar Hops", x: 180, y: 74 }
+    ],
+    targets: [
+      { x: 210, y: 190, w: 28, h: 28, label: "A" },
+      { x: 790, y: 150, w: 28, h: 28, label: "B" }
+    ],
+    hazards: [
+      { x: 220, y: 90, w: 22, h: 22, axis: "x", min: 170, max: 320, speed: 125, dir: 1 },
+      { x: 560, y: 200, w: 22, h: 22, axis: "y", min: 120, max: 360, speed: 135, dir: 1 },
+      { x: 720, y: 300, w: 22, h: 22, axis: "y", min: 160, max: 400, speed: 115, dir: -1 }
     ]
   }
 ];
@@ -202,6 +250,8 @@ window.addEventListener("keydown", (e) => {
       loadLevel(0);
     } else if (e.code === "Digit2") {
       loadLevel(1);
+    } else if (e.code === "Digit3") {
+      loadLevel(2);
     } else if (e.code === "Enter" && levelComplete && currentLevelIndex < levels.length - 1) {
       loadLevel(currentLevelIndex + 1);
     } else if (e.code === "Space") {
@@ -841,7 +891,9 @@ function drawCompleteBanner() {
   ctx.font = "13px Segoe UI, sans-serif";
   ctx.fillText(`Score: ${score}  |  Orbs: ${collectedCount}/3  |  Time: ${levelTime.toFixed(1)}s`, WIDTH / 2, HEIGHT / 2 + 28);
   ctx.fillStyle = "#94a3b8";
-  const nextHint = currentLevelIndex < levels.length - 1 ? "Press ENTER for Level 2  |  R to Replay" : "Press R to Replay  |  1/2 Switch Level";
+  const nextHint = currentLevelIndex < levels.length - 1
+    ? `Press ENTER for Level ${currentLevelIndex + 2}  |  R to Replay`
+    : "Press R to Replay  |  1/2/3 Switch Level";
   ctx.fillText(nextHint, WIDTH / 2, HEIGHT / 2 + 56);
   ctx.textAlign = "left";
 }
