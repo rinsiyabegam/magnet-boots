@@ -6,9 +6,9 @@ const HEIGHT = canvas.height;
 const WALL_THICKNESS = 28;
 const MAGNET_DETECT_RANGE = 20;
 
-const SPAWN = { x: 80, y: HEIGHT - WALL_THICKNESS - 34 };
+const SPAWN = { x: 70, y: 360 };
 
-// Surface types: "metal" (ferromagnetic) | "nonmetal" (insulated)
+// Level 1: Two-step tutorial layout (Metal Floor -> Wall -> Ceiling -> Exit)
 const structures = [
   // Outer Game Boundaries (Metal)
   { x: 0, y: 0, w: WIDTH, h: WALL_THICKNESS, type: "metal", label: "Ceiling" },
@@ -16,25 +16,26 @@ const structures = [
   { x: 0, y: WALL_THICKNESS, w: WALL_THICKNESS, h: HEIGHT - WALL_THICKNESS * 2, type: "metal", label: "Left Wall" },
   { x: WIDTH - WALL_THICKNESS, y: WALL_THICKNESS, w: WALL_THICKNESS, h: HEIGHT - WALL_THICKNESS * 2, type: "metal", label: "Right Wall" },
 
-  // Interior Platforms (Metal & Non-Metal)
-  { x: 120, y: 400, w: 180, h: 24, type: "metal" },
-  { x: 380, y: 330, w: 160, h: 24, type: "nonmetal" },
-  { x: 630, y: 260, w: 190, h: 24, type: "metal" },
+  // Step 1: Wide metal starter platform & climbable metal wall
+  { x: 28, y: 400, w: 260, h: 24, type: "metal" },
+  { x: 264, y: 180, w: 24, h: 220, type: "metal" },
 
-  // Interior Vertical Wall Structures (Metal)
-  { x: 260, y: 140, w: 26, h: 170, type: "metal" },
-  { x: 580, y: 340, w: 26, h: 172, type: "metal" },
+  // Step 2: Ceiling bridge (metal) & exit landing platform (metal)
+  { x: 264, y: WALL_THICKNESS, w: 460, h: 32, type: "metal" },
+  { x: 740, y: 400, w: 192, h: 24, type: "metal" },
 
-  // Interior Ceiling Structure (Metal)
-  { x: 360, y: WALL_THICKNESS, w: 240, h: 36, type: "metal" }
+  // Non-metal divider block in the middle floor (teaches magnet won't stick here)
+  { x: 420, y: 310, w: 160, h: 22, type: "nonmetal" }
 ];
 
-// Static hazard obstacles (spikes / barriers)
+// Static hazard obstacles (floor spikes below ceiling bridge)
 const obstacles = [
-  { x: 310, y: HEIGHT - WALL_THICKNESS - 20, w: 60, h: 20, kind: "spikes", dir: "up" },
-  { x: 640, y: HEIGHT - WALL_THICKNESS - 20, w: 80, h: 20, kind: "spikes", dir: "up" },
-  { x: 430, y: WALL_THICKNESS + 36, w: 100, h: 16, kind: "spikes", dir: "down" }
+  { x: 320, y: HEIGHT - WALL_THICKNESS - 20, w: 380, h: 20, kind: "spikes", dir: "up" }
 ];
+
+// Level 1 Exit Goal
+const goal = { x: 830, y: 344, w: 42, h: 56 };
+let levelComplete = false;
 
 // Input state
 const keys = {};
@@ -108,14 +109,15 @@ const player = {
 };
 
 function resetPlayer() {
-  player.x = SPAWN.x;
-  player.y = SPAWN.y;
+  player.x = 70;
+  player.y = 360;
   player.vx = 0;
   player.vy = 0;
   player.grounded = false;
   player.attachedNormal = null;
   player.coyoteTimer = 0;
   jumpBufferTimer = 0;
+  levelComplete = false;
   spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 10, "#38bdf8");
 }
 
@@ -561,6 +563,46 @@ function checkObstacleCollisions() {
       return;
     }
   }
+  if (!levelComplete && aabb(player, goal)) {
+    levelComplete = true;
+    spawnParticles(goal.x + goal.w / 2, goal.y + goal.h / 2, 24, "#22c55e");
+  }
+}
+
+function drawLevelGuides() {
+  ctx.fillStyle = "rgba(125, 211, 252, 0.9)";
+  ctx.font = "bold 12px Segoe UI, sans-serif";
+  ctx.fillText("STEP 1: Walk on metal floor", 54, 452);
+  ctx.fillText("Climb wall with W/S →", 96, 260);
+  ctx.fillText("STEP 2: Cross the metal ceiling upside-down →", 340, 86);
+  ctx.fillText("EXIT", goal.x + 6, goal.y - 10);
+}
+
+function drawGoal() {
+  const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.006);
+  ctx.fillStyle = `rgba(34, 197, 94, ${0.22 + pulse * 0.15})`;
+  ctx.fillRect(goal.x, goal.y, goal.w, goal.h);
+  ctx.strokeStyle = "#4ade80";
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(goal.x, goal.y, goal.w, goal.h);
+}
+
+function drawCompleteBanner() {
+  if (!levelComplete) return;
+  ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+  ctx.fillRect(WIDTH / 2 - 170, HEIGHT / 2 - 55, 340, 110);
+  ctx.strokeStyle = "#4ade80";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(WIDTH / 2 - 170, HEIGHT / 2 - 55, 340, 110);
+
+  ctx.fillStyle = "#4ade80";
+  ctx.font = "bold 24px Segoe UI, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("LEVEL 1 COMPLETE!", WIDTH / 2, HEIGHT / 2 - 8);
+  ctx.fillStyle = "#e2e8f0";
+  ctx.font = "14px Segoe UI, sans-serif";
+  ctx.fillText("Press R to Replay", WIDTH / 2, HEIGHT / 2 + 26);
+  ctx.textAlign = "left";
 }
 
 function drawParticles() {
@@ -621,12 +663,15 @@ function loop(now) {
   for (const s of structures) {
     drawStructure(s);
   }
+  drawLevelGuides();
+  drawGoal();
   for (const o of obstacles) {
     drawObstacle(o);
   }
   drawPlayer();
   drawParticles();
   drawHUD();
+  drawCompleteBanner();
 
   requestAnimationFrame(loop);
 }
