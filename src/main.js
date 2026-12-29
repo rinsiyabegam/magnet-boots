@@ -4,6 +4,7 @@ const ctx = canvas.getContext("2d");
 const WIDTH = canvas.width;
 const HEIGHT = canvas.height;
 const WALL_THICKNESS = 28;
+const MAGNET_DETECT_RANGE = 16;
 
 // Surface types: "metal" (ferromagnetic) | "nonmetal" (insulated)
 const structures = [
@@ -73,9 +74,8 @@ const player = {
   gravity: 1350,
   grounded: false,
   magnetOn: true,
-  // Surface normal when attached: { x: 0, y: -1 } = floor, { x: 0, y: 1 } = ceiling,
-  // { x: 1, y: 0 } = left wall, { x: -1, y: 0 } = right wall
   attachedNormal: null,
+  detectedSurface: null, // { structure, normal, kind, dist }
   facing: 1,
   state: "idle",
   animTime: 0,
@@ -104,7 +104,61 @@ function aabb(a, b) {
   );
 }
 
-// Check if player is still touching a metal surface along attachedNormal
+/**
+ * Magnetic Surface Detection System:
+ * Scans all metal structures within MAGNET_DETECT_RANGE of the player,
+ * classifies the surface (Floor, Ceiling, Left Wall, Right Wall),
+ * and returns the closest valid magnetic surface.
+ */
+function detectMagneticSurface() {
+  if (!player.magnetOn) return null;
+
+  let best = null;
+  let bestDist = MAGNET_DETECT_RANGE + 1;
+
+  for (const s of structures) {
+    if (s.type !== "metal") continue;
+
+    const overlapX = player.x + player.w > s.x && player.x < s.x + s.w;
+    const overlapY = player.y + player.h > s.y && player.y < s.y + s.h;
+
+    // Floor (player above surface)
+    if (overlapX && player.y + player.h <= s.y) {
+      const dist = s.y - (player.y + player.h);
+      if (dist <= MAGNET_DETECT_RANGE && dist < bestDist) {
+        bestDist = dist;
+        best = { structure: s, normal: { x: 0, y: -1 }, kind: "Floor", dist };
+      }
+    }
+    // Ceiling (player below surface)
+    if (overlapX && player.y >= s.y + s.h) {
+      const dist = player.y - (s.y + s.h);
+      if (dist <= MAGNET_DETECT_RANGE && dist < bestDist) {
+        bestDist = dist;
+        best = { structure: s, normal: { x: 0, y: 1 }, kind: "Ceiling", dist };
+      }
+    }
+    // Right Wall (player to the left of surface)
+    if (overlapY && player.x + player.w <= s.x) {
+      const dist = s.x - (player.x + player.w);
+      if (dist <= MAGNET_DETECT_RANGE && dist < bestDist) {
+        bestDist = dist;
+        best = { structure: s, normal: { x: -1, y: 0 }, kind: "Right Wall", dist };
+      }
+    }
+    // Left Wall (player to the right of surface)
+    if (overlapY && player.x >= s.x + s.w) {
+      const dist = player.x - (s.x + s.w);
+      if (dist <= MAGNET_DETECT_RANGE && dist < bestDist) {
+        bestDist = dist;
+        best = { structure: s, normal: { x: 1, y: 0 }, kind: "Left Wall", dist };
+      }
+    }
+  }
+
+  return best;
+}
+
 function checkAttachedSurface() {
   if (!player.attachedNormal || !player.magnetOn) return false;
   const probe = {
@@ -122,24 +176,23 @@ function checkAttachedSurface() {
 }
 
 function updatePlayer(dt) {
+  player.detectedSurface = detectMagneticSurface();
   const n = player.attachedNormal;
 
   if (n && player.magnetOn) {
-    // Attached to a metal surface!
-    const isHorizontalSurface = n.y !== 0; // floor or ceiling
+    const isHorizontalSurface = n.y !== 0;
     let moveDir = 0;
 
     if (isHorizontalSurface) {
       if (keys["KeyA"] || keys["ArrowLeft"]) moveDir -= 1;
       if (keys["KeyD"] || keys["ArrowRight"]) moveDir += 1;
       player.vx = moveDir * player.speed;
-      player.vy = -n.y * 40; // gentle adhesion pull into surface
+      player.vy = -n.y * 40;
     } else {
-      // Vertical wall
       if (keys["KeyW"] || keys["ArrowUp"]) moveDir -= 1;
       if (keys["KeyS"] || keys["ArrowDown"]) moveDir += 1;
       player.vy = moveDir * player.speed;
-      player.vx = -n.x * 40; // gentle adhesion pull into wall
+      player.vx = -n.x * 40;
     }
 
     if (moveDir !== 0) {
@@ -149,7 +202,6 @@ function updatePlayer(dt) {
       player.state = "idle";
     }
 
-    // Surface-normal jump (Space)
     if (keys["Space"]) {
       player.vx = n.x * player.jumpForce + (isHorizontalSurface ? moveDir * 120 : 0);
       player.vy = n.y * player.jumpForce + (!isHorizontalSurface ? moveDir * 120 : 0);
@@ -160,7 +212,6 @@ function updatePlayer(dt) {
       spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 6, "#38bdf8");
     }
   } else {
-    // Free-fall / normal platforming
     let moveDir = 0;
     if (keys["KeyA"] || keys["ArrowLeft"]) moveDir -= 1;
     if (keys["KeyD"] || keys["ArrowRight"]) moveDir += 1;
@@ -236,7 +287,6 @@ function updatePlayer(dt) {
     }
   }
 
-  // Detach if walked off the edge of the attached metal surface
   if (player.attachedNormal && !checkAttachedSurface()) {
     player.attachedNormal = null;
   }
@@ -294,12 +344,14 @@ function drawBackground() {
 }
 
 function drawStructure(s) {
+  const isDetected = player.detectedSurface && player.detectedSurface.structure === s;
+
   if (s.type === "metal") {
-    ctx.fillStyle = "#334155";
+    ctx.fillStyle = isDetected ? "#3b4c66" : "#334155";
     ctx.fillRect(s.x, s.y, s.w, s.h);
 
-    ctx.strokeStyle = "#38bdf8";
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = isDetected ? "#7dd3fc" : "#38bdf8";
+    ctx.lineWidth = isDetected ? 3 : 2;
     ctx.strokeRect(s.x + 1, s.y + 1, s.w - 2, s.h - 2);
 
     ctx.fillStyle = "#94a3b8";
@@ -332,7 +384,6 @@ function drawPlayer() {
   const cx = player.x + player.w / 2;
   const cy = player.y + player.h / 2;
 
-  // Determine rotation angle from attachedNormal
   let angle = 0;
   if (player.attachedNormal) {
     const n = player.attachedNormal;
@@ -351,23 +402,19 @@ function drawPlayer() {
   const runCycle = player.state === "run" ? Math.sin(player.animTime * 16) : 0;
   const runBob = player.state === "run" ? Math.abs(runCycle) * -2.5 : 0;
 
-  // Boots
   const leftBootOffset = player.state === "run" ? runCycle * 4 : 0;
   const rightBootOffset = player.state === "run" ? -runCycle * 4 : 0;
   ctx.fillStyle = player.magnetOn ? "#38bdf8" : "#64748b";
   ctx.fillRect(-10 + leftBootOffset, 9, 9, 7);
   ctx.fillRect(2 + rightBootOffset, 9, 9, 7);
 
-  // Torso
   const torsoY = -8 + idleBob + runBob;
   ctx.fillStyle = "#e2e8f0";
   ctx.fillRect(-9, torsoY, 18, 17);
 
-  // Chest magnetic core
   ctx.fillStyle = player.magnetOn ? "#38bdf8" : "#475569";
   ctx.fillRect(-3, torsoY + 5, 7, 5);
 
-  // Head / Visor
   const headY = torsoY - 10;
   ctx.fillStyle = "#cbd5e1";
   ctx.fillRect(-8, headY, 16, 10);
@@ -387,15 +434,22 @@ function drawParticles() {
 }
 
 function drawHUD() {
-  ctx.fillStyle = "rgba(15, 23, 42, 0.8)";
-  ctx.fillRect(40, 40, 150, 28);
+  ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+  ctx.fillRect(40, 40, 230, 46);
   ctx.strokeStyle = player.magnetOn ? "#38bdf8" : "#64748b";
   ctx.lineWidth = 1.5;
-  ctx.strokeRect(40, 40, 150, 28);
+  ctx.strokeRect(40, 40, 230, 46);
 
   ctx.fillStyle = player.magnetOn ? "#38bdf8" : "#94a3b8";
   ctx.font = "bold 13px Segoe UI, sans-serif";
   ctx.fillText(`MAGNET: ${player.magnetOn ? "ON" : "OFF"}`, 52, 59);
+
+  const surfaceText = player.detectedSurface
+    ? `SURFACE: ${player.detectedSurface.kind.toUpperCase()}`
+    : "SURFACE: NONE";
+  ctx.fillStyle = player.detectedSurface ? "#7dd3fc" : "#64748b";
+  ctx.font = "12px Segoe UI, sans-serif";
+  ctx.fillText(surfaceText, 52, 77);
 }
 
 let lastTime = performance.now();
