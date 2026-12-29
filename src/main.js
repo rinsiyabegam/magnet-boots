@@ -39,6 +39,9 @@ const levels = [
       { text: "STEP 1: Walk on metal floor", x: 54, y: 452 },
       { text: "Climb wall with W/S →", x: 96, y: 260 },
       { text: "STEP 2: Cross the metal ceiling upside-down →", x: 340, y: 86 }
+    ],
+    hazards: [
+      { x: 610, y: 120, w: 22, h: 22, axis: "y", min: 90, max: 250, speed: 95, dir: 1 }
     ]
   },
   {
@@ -88,6 +91,10 @@ const levels = [
     targets: [
       { x: 555, y: 168, w: 28, h: 28, label: "A" }, // Upper path target
       { x: 670, y: 262, w: 28, h: 28, label: "B" }  // Lower path target
+    ],
+    hazards: [
+      { x: 430, y: 88, w: 22, h: 22, axis: "x", min: 390, max: 540, speed: 120, dir: 1 },
+      { x: 580, y: 310, w: 22, h: 22, axis: "y", min: 210, max: 390, speed: 135, dir: -1 }
     ]
   }
 ];
@@ -103,6 +110,51 @@ let attempts = 1;
 let score = 0;
 let orbs = levels[0].orbs.map((o) => ({ ...o, collected: false }));
 let targets = (levels[0].targets || []).map((t) => ({ ...t, active: false }));
+let hazards = (levels[0].hazards || []).map((h) => ({ ...h }));
+
+function updateHazards(dt) {
+  for (const h of hazards) {
+    if (h.axis === "x") {
+      h.x += h.speed * h.dir * dt;
+      if (h.x <= h.min) {
+        h.x = h.min;
+        h.dir = 1;
+      } else if (h.x >= h.max) {
+        h.x = h.max;
+        h.dir = -1;
+      }
+    } else {
+      h.y += h.speed * h.dir * dt;
+      if (h.y <= h.min) {
+        h.y = h.min;
+        h.dir = 1;
+      } else if (h.y >= h.max) {
+        h.y = h.max;
+        h.dir = -1;
+      }
+    }
+  }
+}
+
+function drawHazards() {
+  const pulse = 0.7 + 0.3 * Math.sin(performance.now() * 0.012);
+  for (const h of hazards) {
+    const cx = h.x + h.w / 2;
+    const cy = h.y + h.h / 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, h.w / 2 + 2, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(249, 115, 22, ${0.25 * pulse})`;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, h.w / 2, 0, Math.PI * 2);
+    ctx.fillStyle = "#f97316";
+    ctx.fill();
+    ctx.strokeStyle = "#fed7aa";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+}
 
 function allTargetsActive() {
   return targets.length === 0 || targets.every((t) => t.active);
@@ -122,6 +174,7 @@ function loadLevel(index) {
   score = 0;
   orbs = lvl.orbs.map((o) => ({ ...o, collected: false }));
   targets = (lvl.targets || []).map((t) => ({ ...t, active: false }));
+  hazards = (lvl.hazards || []).map((h) => ({ ...h }));
   levelComplete = false;
   player.x = SPAWN.x;
   player.y = SPAWN.y;
@@ -674,6 +727,15 @@ function checkObstacleCollisions() {
       return;
     }
   }
+  for (const h of hazards) {
+    if (aabb(player, h)) {
+      spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 14, "#f97316");
+      player.collisionFlash = 0.25;
+      resetPlayer();
+      return;
+    }
+  }
+
   // Collect magnetic orbs
   for (const orb of orbs) {
     if (orb.collected) continue;
@@ -837,6 +899,7 @@ function loop(now) {
 
   if (!levelComplete) {
     levelTime += dt;
+    updateHazards(dt);
     updatePlayer(dt);
   }
   updateParticles(dt);
@@ -852,6 +915,7 @@ function loop(now) {
   for (const o of obstacles) {
     drawObstacle(o);
   }
+  drawHazards();
   drawPlayer();
   drawParticles();
   drawHUD();
