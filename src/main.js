@@ -43,6 +43,15 @@ const goal = { x: 830, y: 344, w: 42, h: 56 };
 let levelComplete = false;
 let levelTime = 0;
 let attempts = 1;
+let score = 0;
+
+// Collectible magnetic orbs along the Level 1 route
+const initialOrbs = [
+  { x: 242, y: 260, r: 9 }, // Wall climb
+  { x: 410, y: 78, r: 9 },  // Ceiling bridge
+  { x: 640, y: 78, r: 9 }   // Past ceiling barrier
+];
+let orbs = initialOrbs.map((o) => ({ ...o, collected: false }));
 
 // Input state
 const keys = {};
@@ -130,6 +139,8 @@ function resetPlayer(isRetry = true) {
   } else if (isRetry) {
     attempts += 1;
   }
+  score = 0;
+  orbs = initialOrbs.map((o) => ({ ...o, collected: false }));
   levelComplete = false;
   spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 10, "#38bdf8");
 }
@@ -576,9 +587,36 @@ function checkObstacleCollisions() {
       return;
     }
   }
+  // Collect magnetic orbs
+  for (const orb of orbs) {
+    if (orb.collected) continue;
+    const dx = player.x + player.w / 2 - orb.x;
+    const dy = player.y + player.h / 2 - orb.y;
+    if (Math.hypot(dx, dy) < orb.r + 18) {
+      orb.collected = true;
+      score += 200;
+      spawnParticles(orb.x, orb.y, 12, "#facc15");
+    }
+  }
+
   if (!levelComplete && aabb(player, goal)) {
     levelComplete = true;
+    score += 500;
     spawnParticles(goal.x + goal.w / 2, goal.y + goal.h / 2, 24, "#22c55e");
+  }
+}
+
+function drawOrbs() {
+  const pulse = Math.sin(performance.now() * 0.006) * 2;
+  for (const orb of orbs) {
+    if (orb.collected) continue;
+    ctx.beginPath();
+    ctx.arc(orb.x, orb.y + pulse, orb.r, 0, Math.PI * 2);
+    ctx.fillStyle = "#facc15";
+    ctx.fill();
+    ctx.strokeStyle = "#fef08a";
+    ctx.lineWidth = 2;
+    ctx.stroke();
   }
 }
 
@@ -602,22 +640,30 @@ function drawGoal() {
 
 function drawCompleteBanner() {
   if (!levelComplete) return;
-  ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
-  ctx.fillRect(WIDTH / 2 - 180, HEIGHT / 2 - 68, 360, 136);
+  const collectedCount = orbs.filter((o) => o.collected).length;
+  const stars = collectedCount === 3 && attempts === 1 ? 3 : collectedCount >= 2 ? 2 : 1;
+  const starText = "★".repeat(stars) + "☆".repeat(3 - stars);
+
+  ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+  ctx.fillRect(WIDTH / 2 - 190, HEIGHT / 2 - 80, 380, 160);
   ctx.strokeStyle = "#4ade80";
   ctx.lineWidth = 2;
-  ctx.strokeRect(WIDTH / 2 - 180, HEIGHT / 2 - 68, 360, 136);
+  ctx.strokeRect(WIDTH / 2 - 190, HEIGHT / 2 - 80, 380, 160);
 
   ctx.fillStyle = "#4ade80";
   ctx.font = "bold 24px Segoe UI, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText("LEVEL 1 COMPLETE!", WIDTH / 2, HEIGHT / 2 - 22);
+  ctx.fillText("LEVEL 1 COMPLETE!", WIDTH / 2, HEIGHT / 2 - 38);
+
+  ctx.fillStyle = "#facc15";
+  ctx.font = "bold 26px Segoe UI, sans-serif";
+  ctx.fillText(starText, WIDTH / 2, HEIGHT / 2 - 4);
+
   ctx.fillStyle = "#cbd5e1";
-  ctx.font = "14px Segoe UI, sans-serif";
-  ctx.fillText(`Time: ${levelTime.toFixed(1)}s   |   Attempts: ${attempts}`, WIDTH / 2, HEIGHT / 2 + 12);
-  ctx.fillStyle = "#94a3b8";
   ctx.font = "13px Segoe UI, sans-serif";
-  ctx.fillText("Press R to Replay", WIDTH / 2, HEIGHT / 2 + 44);
+  ctx.fillText(`Score: ${score}  |  Orbs: ${collectedCount}/3  |  Time: ${levelTime.toFixed(1)}s`, WIDTH / 2, HEIGHT / 2 + 28);
+  ctx.fillStyle = "#94a3b8";
+  ctx.fillText("Press R to Replay", WIDTH / 2, HEIGHT / 2 + 56);
   ctx.textAlign = "left";
 }
 
@@ -684,6 +730,7 @@ function loop(now) {
   }
   drawLevelGuides();
   drawGoal();
+  drawOrbs();
   for (const o of obstacles) {
     drawObstacle(o);
   }
