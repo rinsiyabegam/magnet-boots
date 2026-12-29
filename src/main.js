@@ -147,6 +147,7 @@ const levels = [
   }
 ];
 
+let gameState = "start"; // "start" | "playing" | "paused" | "win" | "lose"
 let currentLevelIndex = 0;
 let structures = levels[0].structures;
 let obstacles = levels[0].obstacles;
@@ -240,21 +241,30 @@ let jumpBufferTimer = 0;
 
 window.addEventListener("keydown", (e) => {
   if (!keys[e.code]) {
-    if (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyZ" || e.code === "KeyJ") {
-      toggleMagnet();
+    if (gameState === "start" && (e.code === "Enter" || e.code === "Space")) {
+      gameState = "playing";
+    } else if (e.code === "KeyP" || e.code === "Escape") {
+      if (gameState === "playing") gameState = "paused";
+      else if (gameState === "paused") gameState = "playing";
+    } else if (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyZ" || e.code === "KeyJ") {
+      if (gameState === "playing") toggleMagnet();
     } else if (e.code === "KeyE") {
-      snapToDetectedSurface();
+      if (gameState === "playing") snapToDetectedSurface();
     } else if (e.code === "KeyR") {
-      resetPlayer();
+      restartCurrentLevel();
     } else if (e.code === "Digit1") {
       loadLevel(0);
+      gameState = "playing";
     } else if (e.code === "Digit2") {
       loadLevel(1);
+      gameState = "playing";
     } else if (e.code === "Digit3") {
       loadLevel(2);
-    } else if (e.code === "Enter" && levelComplete && currentLevelIndex < levels.length - 1) {
+      gameState = "playing";
+    } else if (e.code === "Enter" && gameState === "win" && currentLevelIndex < levels.length - 1) {
       loadLevel(currentLevelIndex + 1);
-    } else if (e.code === "Space") {
+      gameState = "playing";
+    } else if (e.code === "Space" && gameState === "playing") {
       jumpBufferTimer = 0.14;
     }
   }
@@ -263,6 +273,19 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
   }
 });
+
+function restartCurrentLevel() {
+  loadLevel(currentLevelIndex);
+  gameState = "playing";
+}
+
+const restartBtn = document.getElementById("restartBtn");
+if (restartBtn) {
+  restartBtn.addEventListener("click", () => {
+    restartCurrentLevel();
+    canvas.focus();
+  });
+}
 window.addEventListener("keyup", (e) => {
   keys[e.code] = false;
 });
@@ -809,6 +832,7 @@ function checkObstacleCollisions() {
 
   if (!levelComplete && allTargetsActive() && aabb(player, goal)) {
     levelComplete = true;
+    gameState = "win";
     score += 500;
     spawnParticles(goal.x + goal.w / 2, goal.y + goal.h / 2, 24, "#22c55e");
   }
@@ -864,6 +888,46 @@ function drawGoal() {
   ctx.strokeStyle = unlocked ? "#4ade80" : "#f87171";
   ctx.lineWidth = 2.5;
   ctx.strokeRect(goal.x, goal.y, goal.w, goal.h);
+}
+
+function drawStateOverlay() {
+  if (gameState === "playing") return;
+
+  if (gameState === "win") {
+    drawCompleteBanner();
+    return;
+  }
+
+  ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+  ctx.fillRect(WIDTH / 2 - 190, HEIGHT / 2 - 70, 380, 140);
+  ctx.strokeStyle = gameState === "lose" ? "#f87171" : "#38bdf8";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(WIDTH / 2 - 190, HEIGHT / 2 - 70, 380, 140);
+
+  ctx.textAlign = "center";
+  if (gameState === "start") {
+    ctx.fillStyle = "#38bdf8";
+    ctx.font = "bold 28px Segoe UI, sans-serif";
+    ctx.fillText("MAGNET BOOTS", WIDTH / 2, HEIGHT / 2 - 16);
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "14px Segoe UI, sans-serif";
+    ctx.fillText("Press ENTER or SPACE to Start", WIDTH / 2, HEIGHT / 2 + 24);
+  } else if (gameState === "paused") {
+    ctx.fillStyle = "#38bdf8";
+    ctx.font = "bold 26px Segoe UI, sans-serif";
+    ctx.fillText("PAUSED", WIDTH / 2, HEIGHT / 2 - 12);
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "14px Segoe UI, sans-serif";
+    ctx.fillText("Press P / ESC to Resume  |  R to Restart", WIDTH / 2, HEIGHT / 2 + 24);
+  } else if (gameState === "lose") {
+    ctx.fillStyle = "#f87171";
+    ctx.font = "bold 26px Segoe UI, sans-serif";
+    ctx.fillText("TIME'S UP!", WIDTH / 2, HEIGHT / 2 - 12);
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "14px Segoe UI, sans-serif";
+    ctx.fillText("Press R or Click Restart to Try Again", WIDTH / 2, HEIGHT / 2 + 24);
+  }
+  ctx.textAlign = "left";
 }
 
 function drawCompleteBanner() {
@@ -993,13 +1057,12 @@ function loop(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
 
-  if (!levelComplete) {
+  if (gameState === "playing") {
     levelTime += dt;
     const timeLimits = [60, 90, 120];
     if (levelTime >= (timeLimits[currentLevelIndex] || 90)) {
       spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 16, "#ef4444");
-      levelTime = 0;
-      resetPlayer();
+      gameState = "lose";
     } else {
       updateHazards(dt);
       updatePlayer(dt);
@@ -1022,7 +1085,7 @@ function loop(now) {
   drawPlayer();
   drawParticles();
   drawHUD();
-  drawCompleteBanner();
+  drawStateOverlay();
 
   requestAnimationFrame(loop);
 }

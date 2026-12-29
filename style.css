@@ -44,6 +44,22 @@ body {
   font-size: 12px;
 }
 
+.hud-btn {
+  background: #1e293b;
+  color: #38bdf8;
+  border: 1px solid #38bdf8;
+  border-radius: 4px;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hud-btn:hover {
+  background: #0ea5e9;
+  color: #0b0e14;
+}
+
 #gameCanvas {
   border: 2px solid #263042;
   border-radius: 6px;
