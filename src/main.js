@@ -84,6 +84,10 @@ const levels = [
     guides: [
       { text: "UPPER PATH: Ceiling Islands →", x: 195, y: 66 },
       { text: "LOWER PATH: Metal Wall Hops →", x: 210, y: 446 }
+    ],
+    targets: [
+      { x: 555, y: 168, w: 28, h: 28, label: "A" }, // Upper path target
+      { x: 670, y: 262, w: 28, h: 28, label: "B" }  // Lower path target
     ]
   }
 ];
@@ -98,6 +102,11 @@ let levelTime = 0;
 let attempts = 1;
 let score = 0;
 let orbs = levels[0].orbs.map((o) => ({ ...o, collected: false }));
+let targets = (levels[0].targets || []).map((t) => ({ ...t, active: false }));
+
+function allTargetsActive() {
+  return targets.length === 0 || targets.every((t) => t.active);
+}
 
 function loadLevel(index) {
   currentLevelIndex = index;
@@ -112,6 +121,7 @@ function loadLevel(index) {
   attempts = 1;
   score = 0;
   orbs = lvl.orbs.map((o) => ({ ...o, collected: false }));
+  targets = (lvl.targets || []).map((t) => ({ ...t, active: false }));
   levelComplete = false;
   player.x = SPAWN.x;
   player.y = SPAWN.y;
@@ -217,6 +227,7 @@ function resetPlayer(isRetry = true) {
   }
   score = 0;
   orbs = levels[currentLevelIndex].orbs.map((o) => ({ ...o, collected: false }));
+  targets = (levels[currentLevelIndex].targets || []).map((t) => ({ ...t, active: false }));
   levelComplete = false;
   spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 10, "#38bdf8");
 }
@@ -675,10 +686,35 @@ function checkObstacleCollisions() {
     }
   }
 
-  if (!levelComplete && aabb(player, goal)) {
+  // Activate dual target switches
+  for (const t of targets) {
+    if (!t.active && aabb(player, t)) {
+      t.active = true;
+      score += 150;
+      spawnParticles(t.x + t.w / 2, t.y + t.h / 2, 16, "#38bdf8");
+    }
+  }
+
+  if (!levelComplete && allTargetsActive() && aabb(player, goal)) {
     levelComplete = true;
     score += 500;
     spawnParticles(goal.x + goal.w / 2, goal.y + goal.h / 2, 24, "#22c55e");
+  }
+}
+
+function drawTargets() {
+  for (const t of targets) {
+    ctx.fillStyle = t.active ? "rgba(34, 197, 94, 0.35)" : "rgba(251, 191, 36, 0.25)";
+    ctx.fillRect(t.x, t.y, t.w, t.h);
+    ctx.strokeStyle = t.active ? "#4ade80" : "#fbbf24";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(t.x, t.y, t.w, t.h);
+
+    ctx.fillStyle = t.active ? "#4ade80" : "#fef08a";
+    ctx.font = "bold 13px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(t.active ? "✓" : t.label, t.x + t.w / 2, t.y + 19);
+    ctx.textAlign = "left";
   }
 }
 
@@ -702,14 +738,18 @@ function drawLevelGuides() {
   for (const g of levelGuides) {
     ctx.fillText(g.text, g.x, g.y);
   }
-  ctx.fillText("EXIT", goal.x + 6, goal.y - 10);
+  const activeCount = targets.filter((t) => t.active).length;
+  ctx.fillText(allTargetsActive() ? "EXIT" : `LOCKED ${activeCount}/${targets.length}`, goal.x - (allTargetsActive() ? -6 : 12), goal.y - 10);
 }
 
 function drawGoal() {
+  const unlocked = allTargetsActive();
   const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.006);
-  ctx.fillStyle = `rgba(34, 197, 94, ${0.22 + pulse * 0.15})`;
+  ctx.fillStyle = unlocked
+    ? `rgba(34, 197, 94, ${0.22 + pulse * 0.15})`
+    : `rgba(239, 68, 68, ${0.18 + pulse * 0.1})`;
   ctx.fillRect(goal.x, goal.y, goal.w, goal.h);
-  ctx.strokeStyle = "#4ade80";
+  ctx.strokeStyle = unlocked ? "#4ade80" : "#f87171";
   ctx.lineWidth = 2.5;
   ctx.strokeRect(goal.x, goal.y, goal.w, goal.h);
 }
@@ -807,6 +847,7 @@ function loop(now) {
   }
   drawLevelGuides();
   drawGoal();
+  drawTargets();
   drawOrbs();
   for (const o of obstacles) {
     drawObstacle(o);
