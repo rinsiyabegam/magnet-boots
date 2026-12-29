@@ -908,12 +908,21 @@ function drawParticles() {
 }
 
 function drawHUD() {
-  // Status card
+  const timeLimits = [60, 90, 120];
+  const limit = timeLimits[currentLevelIndex] || 90;
+  const remaining = Math.max(0, limit - levelTime);
+  const collectedOrbs = orbs.filter((o) => o.collected).length;
+  const activeTargets = targets.filter((t) => t.active).length;
+  const totalObjectives = orbs.length + targets.length + 1;
+  const completedObjectives = collectedOrbs + activeTargets + (levelComplete ? 1 : 0);
+  const progress = Math.min(1, completedObjectives / totalObjectives);
+
+  // Left status card (Magnet / Surface / Gravity)
   ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
-  ctx.fillRect(40, 40, 230, 64);
+  ctx.fillRect(40, 40, 210, 64);
   ctx.strokeStyle = player.magnetOn ? "#38bdf8" : "#64748b";
   ctx.lineWidth = 1.5;
-  ctx.strokeRect(40, 40, 230, 64);
+  ctx.strokeRect(40, 40, 210, 64);
 
   ctx.fillStyle = player.magnetOn ? "#38bdf8" : "#94a3b8";
   ctx.font = "bold 13px Segoe UI, sans-serif";
@@ -933,7 +942,42 @@ function drawHUD() {
   ctx.fillStyle = "#e2e8f0";
   ctx.fillText(`GRAVITY: ${gravLabel}`, 52, 95);
 
-  // Controls hint
+  // Center Score, Timer & Progress HUD
+  const hudX = 270;
+  const hudW = 330;
+  ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+  ctx.fillRect(hudX, 40, hudW, 64);
+  ctx.strokeStyle = "#334155";
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(hudX, 40, hudW, 64);
+
+  ctx.font = "bold 12px Segoe UI, sans-serif";
+  ctx.fillStyle = "#38bdf8";
+  ctx.fillText(`LVL ${currentLevelIndex + 1}/${levels.length}`, hudX + 12, 58);
+
+  ctx.fillStyle = "#facc15";
+  ctx.fillText(`SCORE: ${score}`, hudX + 86, 58);
+
+  ctx.fillStyle = remaining < 15 ? "#f87171" : "#e2e8f0";
+  ctx.fillText(`TIME: ${remaining.toFixed(1)}s`, hudX + 206, 58);
+
+  ctx.font = "11px Segoe UI, sans-serif";
+  ctx.fillStyle = "#cbd5e1";
+  const objText = targets.length > 0
+    ? `ORBS: ${collectedOrbs}/${orbs.length}   TARGETS: ${activeTargets}/${targets.length}`
+    : `ORBS: ${collectedOrbs}/${orbs.length}`;
+  ctx.fillText(objText, hudX + 12, 77);
+
+  // Progress bar
+  const barX = hudX + 12;
+  const barY = 86;
+  const barW = hudW - 24;
+  ctx.fillStyle = "#1e293b";
+  ctx.fillRect(barX, barY, barW, 8);
+  ctx.fillStyle = progress >= 1 ? "#4ade80" : "#38bdf8";
+  ctx.fillRect(barX, barY, barW * progress, 8);
+
+  // Right controls hint
   ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
   ctx.fillRect(WIDTH - 340, 40, 300, 28);
   ctx.strokeStyle = "#334155";
@@ -951,8 +995,15 @@ function loop(now) {
 
   if (!levelComplete) {
     levelTime += dt;
-    updateHazards(dt);
-    updatePlayer(dt);
+    const timeLimits = [60, 90, 120];
+    if (levelTime >= (timeLimits[currentLevelIndex] || 90)) {
+      spawnParticles(player.x + player.w / 2, player.y + player.h / 2, 16, "#ef4444");
+      levelTime = 0;
+      resetPlayer();
+    } else {
+      updateHazards(dt);
+      updatePlayer(dt);
+    }
   }
   updateParticles(dt);
 
